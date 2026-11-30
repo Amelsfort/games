@@ -516,7 +516,7 @@ function createKart(THREE, opt) {
         const e = Math.min(1, w.t / 1.5); d.g.position.lerpVectors(d.from, d.home, 1 - Math.pow(1 - e, 3));
         d.g.rotation.x = -0.25 * (1 - e);
       } else if (w.phase === 'hold') {   // flying along in front of the kart, bobbing a little
-        d.g.position.copy(d.home); d.g.position.y += Math.sin(t * 2.2 + i * 1.3) * 0.07;
+        d.g.position.copy(d.home); d.g.position.y -= (1 + Math.sin(t * 2.2 + i * 1.3)) * 0.04;   // bobbing down only
         d.g.rotation.set(0, 0, Math.sin(t * 1.7 + i) * 0.04);
       } else if (!d.dropped) {   // to its gate; the sign shrinks to the gate's size on the way
         const gs = gates && gates.gates[i];
@@ -534,6 +534,13 @@ function createKart(THREE, opt) {
         d.g.position.y += dt * 7; d.g.position.z -= dt * 6; d.g.rotation.x = 0.2;
       }
     });
+    // the screen can change while they fly (the browser bar coming or going, turning the phone):
+    // check every frame that everything is still in view, and adjust the height (or the size) gently
+    if (w.phase === 'arrive' || w.phase === 'hold') {
+      let ys = signHeights(w.sf, camBack - w.holdZ);
+      if (!ys && w.sf > 1) { w.sf = Math.max(1, w.sf * 0.97); w.drones.forEach(d => d && sizeSign(d, w.sf)); ys = signHeights(w.sf, camBack - w.holdZ); }
+      if (ys) w.drones.forEach((d, i) => { if (d) d.home.y += (ys[i] + d.hang - d.home.y) * Math.min(1, dt * 6); });
+    }
     if (w.phase === 'arrive' && w.t >= 1.5) { w.phase = 'hold'; w.reading = true; }
     if (w.phase === 'hold') { w.holdLeft -= dt; if (w.holdLeft <= 0) deliver(); }
     if (w.phase === 'deliver' && w.drones.every(d => !d || d.dropped)) { w.phase = 'away'; w.t = 0; }
@@ -660,7 +667,10 @@ function createKart(THREE, opt) {
   // the height of the middle of each sign (left, middle, right) for signs sf × normal size, dist metres from
   // the camera; null when they don't fit on the screen (then the signs must get smaller)
   function signHeights(sf, dist) {
-    const h = SIGN_H * sf, top = camera.position.y + Math.tan(camera.rotation.x + THREE.MathUtils.degToRad(camera.fov / 2)) * dist;
+    // the highest point in view at that distance, keeping 15 % of the screen free at the top (rounded corners,
+    // curved screen edges)
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const h = SIGN_H * sf, top = camera.position.y + Math.tan(camera.rotation.x + Math.atan(0.7 * tanHalf)) * dist;
     const maxTop = top - 0.85;   // room above the highest sign for its drone
     const floor = 1.6;           // the lowest sign stays above the kart's height
     if (sf <= 1.02) {   // side by side, at the gates' height when that fits
