@@ -916,7 +916,7 @@ function start() {
     if (cur < 0) {   // the start lights
       const mid = c.height / 2;
       say('Klaar voor de start? 🚦', mid - (tall ? 30 : 10), tall ? 100 : 80, C.accent, 900);
-      say('Stuur met ◀ ▶ of tik op de weg', mid + (tall ? 90 : 70), tall ? 54 : 42, C.text);
+      say(steerHint(), mid + (tall ? 90 : 70), tall ? 54 : 42, C.text);
       Q.update(); return;
     }
     if (kartFinal) {
@@ -1227,6 +1227,8 @@ function start() {
   }
   renderer.domElement.addEventListener('pointermove', setMouse);
   renderer.domElement.addEventListener('pointerleave', () => { mouseIn = false; });
+  // how to steer, for the start of the race: buttons and swiping on a touch screen, keys or clicking with a mouse
+  const steerHint = () => matchMedia('(pointer: coarse)').matches ? 'Stuur met ◀ ▶ of veeg opzij' : 'Stuur met ← → of klik op de weg';
   // kart race: with a mouse, click (or drag over) the lane to drive to; on a touch screen swipe sideways
   // (one lane per swipe) or use the ◀ ▶ buttons; a tap on the road does nothing there
   let steering = false, swipeX = null;

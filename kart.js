@@ -21,6 +21,8 @@
 const KART = {
   speed: 13,          // metres per second at the start (a streak makes it faster)
   streakSpeed: 0.06,  // per correct answer in a row, up to 6: +6 % speed
+  streakRead: 0.04,   // per correct answer in a row, up to 6: 4 % less reading time (not the math thinking time)
+  streakView: 1.0,    // per correct answer in a row, up to 6: the view 1 degree wider (it feels faster)
   // reading the question: the gates come after [min secs, + secs per letter, max secs]
   readSecs: [4, 0.06, 14],
   thinkSecs: 6,       // math: extra seconds to work the step out before the gates come
@@ -30,8 +32,7 @@ const KART = {
   letterPx: 14,
   gateReadSecs: [4, 0.12, 12],
   holdMax: 16,        // the drones never fly further ahead than this (metres), so the signs are nice and big
-  gateDistance: 30,   // where the gates appear when the drones bring the signs
-  finalSlow: 0.5,     // the last stretch to the gates, in mild slow motion
+  gateDistance: 40,   // where the gates appear when the drones bring the signs (about 2 s before she reaches them)
   // small screen: the drones' signs get bigger (up to maxSign ×) until they're readable readAhead metres ahead
   readAhead: 10,
   maxSign: 1.8,
@@ -227,16 +228,17 @@ function createKart(THREE, opt) {
     }
   }
 
-  // speed lines at the edges of the view during a boost
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  // speed lines at the edges of the view: with a streak and during a boost
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
   const lines = [];
-  for (let i = 0; i < 26; i++) {
-    const l = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 4), lineMat); l.renderOrder = BEHIND; scene.add(l); lines.push(l);
+  for (let i = 0; i < 40; i++) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 5), lineMat); l.renderOrder = BEHIND; scene.add(l); lines.push(l);
     resetLine(l, true);
   }
+  // around the camera, not in the middle of the view: they rush past along the edges of the screen
   function resetLine(l, anywhere) {
-    const a = Math.random() * Math.PI * 2, r = 3.2 + Math.random() * 3;
-    l.position.set(Math.cos(a) * r * 1.4, 1.6 + Math.sin(a) * r * 0.7, anywhere ? -Math.random() * 40 : -40);
+    const a = Math.random() * Math.PI * 2, r = 2.2 + Math.random() * 2.2, c = camera.position;
+    l.position.set(c.x + Math.cos(a) * r * 1.7, Math.max(0.3, c.y + Math.sin(a) * r * 0.9), anywhere ? c.z - Math.random() * 30 : c.z - 30);
   }
 
   // ---------- sound ----------
@@ -555,11 +557,12 @@ function createKart(THREE, opt) {
   let gantry = null;
   function makeGantry() {
     const g = new THREE.Group(), half = ROAD_W / 2 + 0.3, dark = new THREE.MeshLambertMaterial({ color: 0x23262f });
-    [-half, half].forEach(x => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.7, 0.3), dark); p.position.set(x, 1.35, 0); g.add(p); });
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(2 * half, 0.7, 0.35), dark); beam.position.y = 2.35; g.add(beam);
+    // high enough that the camera passes under it
+    [-half, half].forEach(x => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.0, 0.3), dark); p.position.set(x, 2.5, 0); g.add(p); });
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(2 * half, 0.7, 0.35), dark); beam.position.y = 4.65; g.add(beam);
     g.userData.lights = [-1.5, -0.5, 0.5, 1.5].map(x => {
       const l = new THREE.Mesh(new THREE.CircleGeometry(0.26, 20), new THREE.MeshBasicMaterial({ color: 0x3a1010, fog: false }));
-      l.position.set(x * 1.1, 2.35, 0.19); g.add(l); return l;
+      l.position.set(x * 1.1, 4.65, 0.19); g.add(l); return l;
     });
     return g;
   }
@@ -585,7 +588,7 @@ function createKart(THREE, opt) {
   // ---------- race state ----------
   const SPAWN_Z = 70;   // coins and boost pads appear this far ahead
   let camBack = 8;      // how far the camera is behind the kart (set by frame())
-  let speed = 0, x = 0, distAcc = 0, slow = 1, boost = 0, spin = 0, spinSlow = 0, readLeft = 0, coinTimer = 0, gates = null;
+  let speed = 0, x = 0, distAcc = 0, boost = 0, spin = 0, spinSlow = 0, readLeft = 0, coinTimer = 0, gates = null;
   let push = 0;   // how hard the engine works (for its sound)
   let laneOf = [0, 1, 2];
   let countdown = -1, countStep = 0, finishLeft = -1, lean = 0, laneChange = 0, timeSinceGate = 0;
@@ -609,6 +612,8 @@ function createKart(THREE, opt) {
     kart.rotation.set(0, 0, 0);
     engineOff();
   };
+  // on a streak she's warmed up: a little less reading time
+  const streakFactor = () => 1 - KART.streakRead * Math.min(6, k.streak);
   // a new question; the gates come after the reading time (or sooner with go()).
   // question: its text, for the reading time; think: extra seconds (a sum to work out)
   k.ask = function (answers, correct, question, think) {
@@ -619,7 +624,7 @@ function createKart(THREE, opt) {
     if (k.answers.length === 2) { k.answers = [k.answers[0], null, k.answers[1]]; k.correct = correct === 1 ? 2 : correct; laneOf = [0, null, 1]; }
     k.state = 'cruise';
     const [min, per, max] = KART.readSecs;
-    readLeft = Math.min(max, min + per * String(question || '').length) + (think ? KART.thinkSecs : 0);
+    readLeft = Math.min(max, min + per * String(question || '').length) * streakFactor() + (think ? KART.thinkSecs : 0);
   };
   // she's ready: the gates appear far ahead
   k.go = function () {
@@ -649,7 +654,7 @@ function createKart(THREE, opt) {
     }
     if (!ys) ys = [2.75, 2.75, 2.75];
     const [rmin, rper, rmax] = KART.gateReadSecs;
-    const readTime = Math.min(rmax, rmin + rper * k.answers.filter(a => a != null).join('').length);
+    const readTime = Math.min(rmax, rmin + rper * k.answers.filter(a => a != null).join('').length) * streakFactor();
     // the drones come from high up and far away; with big signs the middle one flies higher, so they don't overlap
     const drones = k.answers.map((a, i) => {
       if (a == null) return null;
@@ -921,11 +926,9 @@ function createKart(THREE, opt) {
       speed += (want - speed) * Math.min(1, dt * (k.state === 'done' ? 1.2 : 2.2));
       push = Math.min(1, Math.max(0, (want - speed) / Math.max(1, want) * 4) + (boost > 0 ? 0.7 : 0));
     }
-    // the drones fly along while she reads; once the gates are there, the last stretch is in mild slow motion
+    // the drones fly along while she reads (no slow motion needed: they wait for her)
     if (wave) updateWave(dt, t);
-    const wantSlow = gates && k.state === 'gates' ? KART.finalSlow : 1;
-    slow += (wantSlow - slow) * Math.min(1, dt * 3);
-    const d = speed * dt * slow;
+    const d = speed * dt;
     distAcc += d;
 
     // the road, ground, posts and decoration go past
@@ -933,11 +936,11 @@ function createKart(THREE, opt) {
     groundTex.offset.y = (groundTex.offset.y + d / GROUND_TILE) % 1;
     posts.forEach(p => { p.position.z += d; if (p.position.z > 8) p.position.z -= posts.length * 5; });
     decor.forEach(o => { o.position.z += d; if (o.position.z > DECOR_NEAR) placeDecor(o, o.position.z - (DECOR_NEAR - DECOR_FAR)); });
-    if (weather) weather(dt * slow, t);
+    if (weather) weather(dt, t);
 
     // coins and boost pads while cruising
     if (k.state === 'cruise' || k.state === 'run' || k.state === 'after') {
-      coinTimer -= dt * slow;
+      coinTimer -= dt;
       if (coinTimer <= 0) {
         coinTimer = 1.8 + Math.random() * 1.4;
         const lane = Math.floor(Math.random() * 3);
@@ -951,9 +954,11 @@ function createKart(THREE, opt) {
 
     // steering: slide to the lane, lean into the turn
     const tx = LANES[k.lane], before = x;
-    x += (tx - x) * Math.min(1, dt * 7);
+    // sideways as fast as it goes forward (relative to normal): during a boost or a streak a lane change
+    // is just as sharp, instead of a long, flat slide that looks as if steering doesn't work
+    x += (tx - x) * Math.min(1, dt * 7 * Math.max(1, speed / KART.speed));
     const vx = (x - before) / Math.max(dt, 1e-4);
-    lean += (-vx * 0.06 - lean) * Math.min(1, dt * 10);
+    lean += (Math.max(-0.8, Math.min(0.8, -vx * 0.06)) - lean) * Math.min(1, dt * 10);   // capped: a fast lane change mustn't tip it over
     kart.position.x = x;
     body.rotation.z = -lean * 0.5;
     if (spin > 0) {
@@ -968,7 +973,7 @@ function createKart(THREE, opt) {
     k.flames.forEach((f, i) => { const fl = nitro * (0.85 + 0.3 * Math.sin(t * 40 + i * 2)); f.scale.set(Math.max(0.01, nitro), Math.max(0.01, nitro), Math.max(0.01, fl)); });
     if (k.state !== 'countdown' && k.state !== 'done' && Math.random() < dt * 8)
       k.pipes.forEach(p => particle(smokeGeo, 0xbfc6d6, new THREE.Vector3(x + p.position.x, 0.42, 1.3), new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.3, 0.6), 0.4, -0.3));
-    engineTune(speed / KART.speed * (0.6 + 0.4 * slow), push, t);
+    engineTune(speed / KART.speed, push, t);
 
     // everything on the road comes closer
     for (let i = moving.length - 1; i >= 0; i--) {
@@ -999,9 +1004,16 @@ function createKart(THREE, opt) {
     updatePopups(dt);
 
     // speed lines during a boost
-    const lineOn = boost > 0 ? Math.min(1, boost) * 0.55 : 0;
-    lineMat.opacity += (lineOn - lineMat.opacity) * Math.min(1, dt * 8);
-    lines.forEach(l => { l.position.z += d * 3 + dt * 30 * (lineMat.opacity > 0.02 ? 1 : 0); if (l.position.z > 6) resetLine(l); });
+    // speed lines: a few with a streak (more and faster the longer it is), lots during a boost
+    const racing = k.state !== 'countdown' && k.state !== 'done';
+    const streakLines = racing ? Math.min(6, k.streak) / 6 : 0, boostLines = boost > 0 ? Math.min(1, boost) : 0;
+    const lineOn = Math.max(streakLines * 0.4, boostLines * 0.55), shown = Math.round(lines.length * Math.max(streakLines, boostLines));
+    lineMat.opacity += (lineOn - lineMat.opacity) * Math.min(1, dt * 6);
+    lines.forEach((l, i) => {
+      l.visible = i < shown;
+      l.position.z += d * 3 + dt * (20 + 25 * Math.max(streakLines, boostLines));
+      if (l.position.z > camera.position.z) resetLine(l);
+    });
   };
 
   // ---------- the camera: behind and above the kart, the far gates just under the panel ----------
@@ -1013,7 +1025,8 @@ function createKart(THREE, opt) {
     const free = Math.max(0.3, 1 - (leftFrac || 0));
     // on a wide screen don't look too wide: the road (and the signs) would get small
     const baseTan = Math.min(Math.tan(THREE.MathUtils.degToRad(30)), 0.75 / (camera.aspect * free));
-    const fov = 2 * THREE.MathUtils.radToDeg(Math.atan(baseTan)) + (boost > 0 ? Math.min(1, boost) * 7 : 0);
+    // wider with a streak (it feels faster) and briefly during a boost
+    const fov = 2 * THREE.MathUtils.radToDeg(Math.atan(baseTan)) + KART.streakView * Math.min(6, k.streak) + (boost > 0 ? Math.min(1, boost) * 7 : 0);
     if (Math.abs(camera.fov - fov) > 0.01) camera.fov += (fov - camera.fov) * 0.15;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), tanW = tanHalf * camera.aspect * free;
     // the whole road must fit 14 m ahead of the kart; on a narrow view that brings the camera closer,

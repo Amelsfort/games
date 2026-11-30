@@ -463,7 +463,7 @@ function start() {
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = C.accent; fit(ctx, kartFinal ? 'Op naar de finish! 🏁' : 'Klaar voor de start? 🚦', QW - 80, 110, 900);
       ctx.fillText(kartFinal ? 'Op naar de finish! 🏁' : 'Klaar voor de start? 🚦', QW / 2, QH / 2);
-      if (!kartFinal) { ctx.fillStyle = C.text; fit(ctx, 'Stuur met ◀ ▶ of tik op de weg', QW - 80, 56, 800); ctx.fillText('Stuur met ◀ ▶ of tik op de weg', QW / 2, QH / 2 + 100); }
+      if (!kartFinal) { ctx.fillStyle = C.text; fit(ctx, steerHint(), QW - 80, 56, 800); ctx.fillText(steerHint(), QW / 2, QH / 2 + 100); }
       Q.update(); return;
     }
     const withHints = level() !== 'mental', mental = level() === 'mental';
@@ -1311,6 +1311,8 @@ function start() {
   }
   renderer.domElement.addEventListener('pointermove', setMouse);
   renderer.domElement.addEventListener('pointerleave', () => { mouseIn = false; });
+  // how to steer, for the start of the race: buttons and swiping on a touch screen, keys or clicking with a mouse
+  const steerHint = () => matchMedia('(pointer: coarse)').matches ? 'Stuur met ◀ ▶ of veeg opzij' : 'Stuur met ← → of klik op de weg';
   // kart race: with a mouse, click (or drag over) the lane to drive to; on a touch screen swipe sideways
   // (one lane per swipe) or use the ◀ ▶ buttons; a tap on the road does nothing there
   let steering = false, swipeX = null;
