@@ -56,6 +56,15 @@ const THEMES = {
         </svg>`
     },
 
+    // the kart race (kart.js): sky, ground, the kart's colours and what stands along the road
+    track: {
+      sky: ['#040a22', '#0c1d4c', '#1a3a78', '#1a3a78'], stars: 500, fog: 0x0d1f4a, hills: 0x163066,
+      light: [0xc4d8ff, 0x2a3656, 1.05], groundColor: '#e6eefa', groundSpecks: ['rgba(255,255,255,0.9)', 'rgba(150,170,210,0.4)'],
+      road: '#3b4150', kerb: '#e53935', kart: 0xff3b4a, kartStripe: 0xffffff, helmet: 0xffd34d, suit: 0x2f6bff,
+      decor: (THREE, i) => i % 6 === 3 ? trackSnowman(THREE) : trackPine(THREE, { snow: true }),
+      weather: (THREE, scene) => themeFall(THREE, scene, 400, [0xffffff], 0.05, 0.85, 1)
+    },
+
     // 3D surroundings: night sky, aurora, snowy forest, snowfall
     scene(THREE, scene) {
       scene.fog = new THREE.Fog(0x0d1f4a, 18, 60);
@@ -184,6 +193,15 @@ const THEMES = {
           ${svgPumpkin(560, 162, 13, 10, 1)}
           ${svgPumpkin(760, 152, 21, 14, 2)}${svgPumpkin(733, 160, 10, 7, -1)}${svgPumpkin(925, 166, 14, 10, 0)}
         </svg>`
+    },
+
+    // the kart race (kart.js)
+    track: {
+      sky: ['#04010c', '#170a30', '#4a1a46', '#2a1240'], stars: 300, fog: 0x1a0d2e, hills: 0x24123a,
+      light: [0xc9b0ff, 0x24163a, 1.05], groundColor: '#2e1d42', groundSpecks: ['rgba(255,150,60,0.22)', 'rgba(130,90,180,0.45)'],
+      road: '#2e2b38', kerb: '#ff8a1f', kart: 0xff8a1f, kartStripe: 0x1a0f26, helmet: 0xb07aff, suit: 0x3a2a5a,
+      decor: (THREE, i) => i % 3 === 0 ? themePumpkin(THREE, { size: 1.4 + Math.random() * 1.2 }) : trackBareTree(THREE),
+      weather: (THREE, scene) => themeFall(THREE, scene, 160, [0xff8a1f, 0xd9541e, 0xffb42e, 0x8a3a12], 0.09, 1, 0.5, 'leaf')
     },
 
     // 3D surroundings: full moon, bats, bare trees, gravestones, glowing pumpkins, falling leaves
@@ -367,6 +385,15 @@ const THEMES = {
             <rect x="700" y="146" width="30" height="24" fill="#2fa86a"/><rect x="712" y="146" width="6" height="24" fill="#ff4a4a"/><rect x="700" y="155" width="30" height="6" fill="#ff4a4a"/>
           </g>
         </svg>`
+    },
+
+    // the kart race (kart.js)
+    track: {
+      sky: ['#030a1c', '#0b1f42', '#1c3a66', '#1c3a66'], stars: 600, fog: 0x0b1e33, hills: 0x12304a,
+      light: [0xcfe0ff, 0x2a3040, 1.05], groundColor: '#eef3fb', groundSpecks: ['rgba(255,255,255,0.9)', 'rgba(150,180,200,0.4)'],
+      road: '#3b4150', kerb: '#d93636', kart: 0xd93636, kartStripe: 0xffd34d, helmet: 0x2fa86a, suit: 0xd93636,
+      decor: (THREE, i) => i % 5 === 1 ? trackCandyCane(THREE) : i % 5 === 3 ? trackPresent(THREE) : trackPine(THREE, { snow: true, lights: true }),
+      weather: (THREE, scene) => themeFall(THREE, scene, 400, [0xffffff], 0.05, 0.85, 1)
     },
 
     // 3D surroundings: starry night, snowy forest with twinkling lights, a big Christmas tree, presents, candy canes, snowfall
@@ -755,6 +782,79 @@ function svgPumpkin(cx, cy, rx, ry, face) {
 
 // materials and geometries a theme builds once and reuses for every monster
 function themeCache(theme, build) { return theme._cache || (theme._cache = build()); }
+
+/* ---------- things along the kart track (kart.js) ---------- */
+
+const trackStore = {};
+const trackCached = (key, build) => trackStore[key] || (trackStore[key] = build());
+const trackMat = (THREE, color, basic) => trackCached('m' + color + (basic ? 'b' : ''), () => basic ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color }));
+
+// a pine tree, optionally with snow on top and coloured lights
+function trackPine(THREE, { snow = false, lights = false } = {}) {
+  const t = new THREE.Group(), s = 1 + Math.random() * 1.4;
+  const trunk = new THREE.Mesh(trackCached('trunk', () => new THREE.CylinderGeometry(0.1, 0.13, 0.6, 6)), trackMat(THREE, 0x5a3b24));
+  trunk.scale.setScalar(s); trunk.position.y = 0.3 * s; t.add(trunk);
+  for (let k = 0; k < 3; k++) {
+    const cone = new THREE.Mesh(trackCached('cone' + k, () => new THREE.ConeGeometry(0.9 - k * 0.22, 1.1, 8)), trackMat(THREE, 0x1f5a45));
+    cone.scale.setScalar(s); cone.position.y = (0.9 + k * 0.62) * s; t.add(cone);
+    if (lights) {
+      const n = 6 - k, off = Math.random() * 6.283, r = (0.9 - k * 0.22) * 0.75 * s;
+      for (let b = 0; b < n; b++) {
+        const a = off + b * 6.283 / n, bulb = new THREE.Mesh(trackCached('bulb', () => new THREE.SphereGeometry(0.06, 6, 4)),
+          trackMat(THREE, [0xff4a4a, 0xffd34d, 0x4dff88, 0x5aa0ff, 0xff7be0][(b + k) % 5], true));
+        bulb.scale.setScalar(s); bulb.position.set(Math.cos(a) * r, (0.7 + k * 0.62) * s, Math.sin(a) * r); t.add(bulb);
+      }
+    }
+  }
+  if (snow) {
+    const cap = new THREE.Mesh(trackCached('cap', () => new THREE.ConeGeometry(0.28, 0.35, 8)), trackMat(THREE, 0xf4f8ff));
+    cap.scale.setScalar(s); cap.position.y = 2.4 * s; t.add(cap);
+  }
+  return t;
+}
+// a snowman cheering along the road
+function trackSnowman(THREE) {
+  const g = new THREE.Group(), snow = trackMat(THREE, 0xf8fbff), coal = trackMat(THREE, 0x222222);
+  [[0.45, 0.42], [0.33, 1.1], [0.24, 1.6]].forEach(([r, y]) => { const b = new THREE.Mesh(trackCached('ball' + r, () => new THREE.SphereGeometry(r, 16, 12)), snow); b.position.y = y; g.add(b); });
+  [-0.08, 0.08].forEach(x => { const e = new THREE.Mesh(trackCached('eye', () => new THREE.SphereGeometry(0.035, 6, 4)), coal); e.position.set(x, 1.66, 0.21); g.add(e); });
+  const nose = new THREE.Mesh(trackCached('nose', () => new THREE.ConeGeometry(0.05, 0.22, 8)), trackMat(THREE, 0xff8a1f)); nose.rotation.x = Math.PI / 2; nose.position.set(0, 1.6, 0.3); g.add(nose);
+  const hat = new THREE.Mesh(trackCached('hat', () => new THREE.CylinderGeometry(0.17, 0.17, 0.3, 12)), coal); hat.position.y = 1.95; g.add(hat);
+  g.scale.setScalar(1.3); return g;
+}
+// a bare, crooked tree
+function trackBareTree(THREE) {
+  const g = new THREE.Group(), mat = trackMat(THREE, 0x1a0f26), s = 1.2 + Math.random() * 1.3;
+  const branch = (len, r, y, rz, ry) => {
+    const m = new THREE.Mesh(trackCached('br' + len + r, () => new THREE.CylinderGeometry(r * 0.5, r, len, 5)), mat);
+    const piv = new THREE.Group(); piv.position.y = y * s; piv.rotation.set(0, ry, rz); m.position.y = len / 2; piv.add(m); piv.scale.setScalar(s); g.add(piv);
+  };
+  branch(2.6, 0.14, 0, 0, 0);
+  for (let k = 0; k < 4; k++) branch(1.0, 0.06, 1.3 + k * 0.3, 0.7 + Math.random() * 0.4, k * 1.7 + Math.random());
+  return g;
+}
+// a candy cane stuck in the snow
+function trackCandyCane(THREE) {
+  const mat = trackCached('caneMat', () => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#e53935';
+    for (let i = -64; i < 128; i += 22) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 10, 0); x.lineTo(i + 74, 64); x.lineTo(i + 64, 64); x.fill(); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 4);
+    return new THREE.MeshLambertMaterial({ map: t });
+  });
+  const g = new THREE.Group(), s = 1.4 + Math.random();
+  const stick = new THREE.Mesh(trackCached('stick', () => new THREE.CylinderGeometry(0.08, 0.08, 1.6, 10)), mat); stick.position.y = 0.8; g.add(stick);
+  const hook = new THREE.Mesh(trackCached('hook', () => new THREE.TorusGeometry(0.24, 0.08, 8, 16, Math.PI)), mat); hook.position.set(0.24, 1.6, 0); g.add(hook);
+  g.scale.setScalar(s); return g;
+}
+// a present with a ribbon
+function trackPresent(THREE) {
+  const g = new THREE.Group(), cols = [[0xd93636, 0xffd34d], [0x3a8fd8, 0xffffff], [0x2fa86a, 0xff4a4a]][Math.floor(Math.random() * 3)];
+  const w = 0.7 + Math.random() * 0.6, h = 0.5 + Math.random() * 0.5;
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), trackMat(THREE, cols[0])); b.position.y = h / 2; g.add(b);
+  const r1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.18, h + 0.01, w + 0.01), trackMat(THREE, cols[1])); r1.position.y = h / 2; g.add(r1);
+  const r2 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.01, h + 0.01, w * 0.18), trackMat(THREE, cols[1])); r2.position.y = h / 2; g.add(r2);
+  return g;
+}
 
 /* ---------- which theme is active ---------- */
 

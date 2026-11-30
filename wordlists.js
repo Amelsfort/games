@@ -96,7 +96,7 @@ const WORD_SUBJECTS = {
         { word: 'opgraven',              meaning: 'Uit de grond graven.', tip: '' },
         { word: 'de schacht',            meaning: 'Een gegraven gang die recht naar beneden de grond in gaat.', tip: '' },
         { word: 'het souterrain',        meaning: 'Een verdieping onder de grond.', tip: '' },
-        { word: 'de steenkool',        meaning: 'Een zwarte stof die diep onder de grond zit. Steenkool wordt gebruikt als brandstof. Steenkool bestaat uit planten die heel lang in de grond op elkaar geperst hebben gelegen.', tip: '' },
+        { word: 'de steenkool',          meaning: 'Een zwarte stof die diep onder de grond zit. Steenkool wordt gebruikt als brandstof. Steenkool bestaat uit planten die heel lang in de grond op elkaar geperst hebben gelegen.', tip: '' },
         { word: 'de vluchtroute',        meaning: 'Een uitgang om te vluchten als er een ramp is.', tip: '' },
       ],
       [ // Deel 2 (woordenlijst les 5)
@@ -123,5 +123,4 @@ const WORD_SUBJECTS = {
       ],
     ]
   },
-
 };
