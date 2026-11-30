@@ -628,15 +628,25 @@ function createKart(THREE, opt) {
     // how far from the camera they're readable on this screen; too close (a phone): bigger signs
     const tanW = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect, screenW = opt.viewWidth ? opt.viewWidth() : innerWidth;
     const readDistAt = sf => minFont * SIGN_W * sf / SIGN_CW * screenW / (2 * tanW * KART.letterPx);
-    const sf = Math.min(KART.maxSign, Math.max(1, (camBack + KART.readAhead) / readDistAt(1)));
-    const readZ = Math.min(-4, camBack - readDistAt(sf));
-    const holdZ = Math.max(-KART.holdMax, readZ);   // where the drones fly while she reads
+    let sf = Math.min(KART.maxSign, Math.max(1, (camBack + KART.readAhead) / readDistAt(1)));
+    let readZ, holdZ, ys;
+    // Everything must be in view, drones included: the highest point on screen at the drones' distance
+    // depends on this screen. Big signs overlap side by side, so the middle one hangs higher; when that
+    // doesn't fit, the signs get a bit smaller (and the drones fly a bit closer).
+    for (let tries = 0; tries < 4; tries++) {
+      readZ = Math.min(-4, camBack - readDistAt(sf));
+      holdZ = Math.max(-KART.holdMax, readZ);
+      ys = signHeights(sf, camBack - holdZ);
+      if (ys) break;
+      sf = Math.max(1, sf * 0.85);
+    }
+    if (!ys) ys = [2.75, 2.75, 2.75];
     const [rmin, rper, rmax] = KART.gateReadSecs;
     const readTime = Math.min(rmax, rmin + rper * k.answers.filter(a => a != null).join('').length);
     // the drones come from high up and far away; with big signs the middle one flies higher, so they don't overlap
     const drones = k.answers.map((a, i) => {
       if (a == null) return null;
-      const d = makeDrone(i, a, sf), signY = 2.75 + SIGN_H * (sf - 1) / 2 + (sf > 1.02 && i === 1 ? SIGN_H * sf * 1.04 : 0);
+      const d = makeDrone(i, a, sf), signY = ys[i];
       d.home = new THREE.Vector3(LANES[i], signY + d.hang, holdZ);
       d.from = new THREE.Vector3(LANES[i] * 1.8, signY + d.hang + 9, holdZ - 45);
       d.g.position.copy(d.from); scene.add(d.g); return d;
@@ -647,6 +657,19 @@ function createKart(THREE, opt) {
     if (k.onGates) k.onGates();
     return true;
   };
+  // the height of the middle of each sign (left, middle, right) for signs sf × normal size, dist metres from
+  // the camera; null when they don't fit on the screen (then the signs must get smaller)
+  function signHeights(sf, dist) {
+    const h = SIGN_H * sf, top = camera.position.y + Math.tan(camera.rotation.x + THREE.MathUtils.degToRad(camera.fov / 2)) * dist;
+    const maxTop = top - 0.85;   // room above the highest sign for its drone
+    const floor = 1.6;           // the lowest sign stays above the kart's height
+    if (sf <= 1.02) {   // side by side, at the gates' height when that fits
+      const y = Math.min(2.75, maxTop - h / 2);
+      return y - h / 2 >= floor - 0.6 ? [y, y, y] : null;
+    }
+    const mid = Math.min(2.75 + h * 1.2, maxTop - h / 2), side = mid - h * 1.04;   // the middle one a sign higher
+    return side - h / 2 >= floor ? [side, mid, side] : null;
+  }
   // after the reading time: the gates appear ahead (without signs) and the drones bring the signs there
   function deliver() {
     wave.phase = 'deliver'; wave.t = 0;
