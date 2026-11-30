@@ -5,9 +5,10 @@
    1. cruise: the question is on the panel, the road is free (coins and
       boost pads only), nothing can go wrong. Reading time.
    2. gates:  after the reading time (or sooner with kart.go(), the ▲ key),
-      3 gates with the answers on signs come closer, one per lane. As soon
-      as the signs are readable on this screen, slow motion gives time to
-      read them.
+      3 drones fly in, one per lane, each with an answer sign, and fly along
+      in front of the kart where the signs are readable on this screen. After
+      the reading time (▲ ends it sooner) they drop the signs onto 3 gates
+      ahead and fly off.
    3. the kart drives through one gate: onGate(index, ok) tells the game.
       Right = boost, wrong = a spin and lost speed (no game over).
    After the last question kart.finish() brings the finish line.
@@ -21,14 +22,17 @@ const KART = {
   speed: 13,          // metres per second at the start (a streak makes it faster)
   streakSpeed: 0.06,  // per correct answer in a row, up to 6: +6 % speed
   // reading the question: the gates come after [min secs, + secs per letter, max secs]
-  readSecs: [3, 0.05, 12],
+  readSecs: [4, 0.06, 14],
   thinkSecs: 6,       // math: extra seconds to work the step out before the gates come
-  // reading the gates: as soon as the smallest letters on the signs are big enough on the screen
-  // (letterPx: font size in screen pixels), slow motion makes sure there are
-  // [min secs, + secs per letter of the answers, max secs] left until the gates
+  // reading the answers: 3 drones fly in with the answer signs and fly along in front of the kart, where the
+  // smallest letters are big enough on the screen (letterPx: font size in screen pixels), for
+  // [min secs, + secs per letter of the answers, max secs]; then they drop the signs onto the gates
   letterPx: 14,
-  gateReadSecs: [3, 0.08, 7],
-  // small screen: the signs get bigger (up to maxSign ×) until they're readable readAhead metres before the gates
+  gateReadSecs: [4, 0.12, 12],
+  holdMax: 16,        // the drones never fly further ahead than this (metres), so the signs are nice and big
+  gateDistance: 30,   // where the gates appear when the drones bring the signs
+  finalSlow: 0.5,     // the last stretch to the gates, in mild slow motion
+  // small screen: the drones' signs get bigger (up to maxSign ×) until they're readable readAhead metres ahead
   readAhead: 10,
   maxSign: 1.8,
 };
@@ -474,6 +478,72 @@ function createKart(THREE, opt) {
     drawBanner(banner, text, kind);
     return g;
   }
+  // ---------- the drones that bring the answers ----------
+  const droneBodyGeo = new THREE.SphereGeometry(0.32, 16, 10), rotorGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.02, 18), armGeo = new THREE.BoxGeometry(1.15, 0.05, 0.08);
+  const darkMat = new THREE.MeshLambertMaterial({ color: 0x23262f });
+  const rotorMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false });
+  const cableMat = new THREE.LineBasicMaterial({ color: 0x23262f });
+  let wave = null;   // the drones of the current question
+  // a drone in the lane's colour with an answer sign (sf × its normal size) hanging under it on two cables
+  function makeDrone(i, text, sf) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(droneBodyGeo, postMat[i]); body.scale.set(1.2, 0.5, 1.2); g.add(body);
+    [Math.PI / 4, -Math.PI / 4].forEach(a => { const arm = new THREE.Mesh(armGeo, darkMat); arm.rotation.y = a; g.add(arm); });
+    const rotors = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => {
+      const r = new THREE.Mesh(rotorGeo, rotorMat); r.position.set(sx * 0.41, 0.07, sz * 0.41); r.renderOrder = BEHIND; g.add(r); return r;
+    });
+    const sign = signPlane(SIGN_W, SIGN_H, SIGN_CW); drawGateSign(sign, text, KART_LANE_COLORS[i], 'idle');
+    sign.mesh.renderOrder = BEHIND; g.add(sign.mesh);
+    const cables = new THREE.LineSegments(new THREE.BufferGeometry(), cableMat); g.add(cables);
+    const d = { g, sign, rotors, cables, hang: 0 };
+    sizeSign(d, sf);
+    return d;
+  }
+  // the sign's size (sc × normal): it hangs 0.5 m under the drone, the cables run to its top corners
+  function sizeSign(d, sc) {
+    d.sign.mesh.scale.set(sc, sc, 1);
+    d.hang = 0.5 + SIGN_H * sc / 2; d.sign.mesh.position.set(0, -d.hang, 0);
+    const cx = SIGN_W * sc * 0.42;
+    d.cables.geometry.setFromPoints([new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(-cx, -0.5, 0), new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(cx, -0.5, 0)]);
+  }
+  const tmpW = new THREE.Vector3();
+  function updateWave(dt, t) {
+    const w = wave; w.t += dt;
+    w.drones.forEach((d, i) => {
+      if (!d) return;
+      d.rotors.forEach(r => { r.rotation.y += dt * 45; });
+      if (w.phase === 'arrive') {   // flying in, slowing down
+        const e = Math.min(1, w.t / 1.5); d.g.position.lerpVectors(d.from, d.home, 1 - Math.pow(1 - e, 3));
+        d.g.rotation.x = -0.25 * (1 - e);
+      } else if (w.phase === 'hold') {   // flying along in front of the kart, bobbing a little
+        d.g.position.copy(d.home); d.g.position.y += Math.sin(t * 2.2 + i * 1.3) * 0.07;
+        d.g.rotation.set(0, 0, Math.sin(t * 1.7 + i) * 0.04);
+      } else if (!d.dropped) {   // to its gate; the sign shrinks to the gate's size on the way
+        const gs = gates && gates.gates[i];
+        if (!gs) { d.dropped = true; return; }
+        gs.sign.mesh.getWorldPosition(tmpW);
+        const e = Math.min(1, w.t / 1.1), ease = e * e * (3 - 2 * e), sc = w.sf + (1 - w.sf) * ease;
+        sizeSign(d, sc);
+        d.g.position.lerpVectors(d.start, tmpW.clone().setY(tmpW.y + d.hang), ease);
+        d.g.rotation.x = -0.3 * Math.sin(e * Math.PI);   // leaning forward while flying
+        if (e >= 1) {
+          d.dropped = true; gs.sign.mesh.visible = true; d.sign.mesh.visible = false; d.cables.visible = false;
+          for (let j = 0; j < 10; j++) particle(partGeo, 0xffffff, tmpW, new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 2), 0.5, 4, true);
+        }
+      } else {   // empty-handed: up and away
+        d.g.position.y += dt * 7; d.g.position.z -= dt * 6; d.g.rotation.x = 0.2;
+      }
+    });
+    if (w.phase === 'arrive' && w.t >= 1.5) { w.phase = 'hold'; w.reading = true; }
+    if (w.phase === 'hold') { w.holdLeft -= dt; if (w.holdLeft <= 0) deliver(); }
+    if (w.phase === 'deliver' && w.drones.every(d => !d || d.dropped)) { w.phase = 'away'; w.t = 0; }
+    if (w.phase === 'away' && w.t > 2.5) clearWave();
+  }
+  function clearWave() {
+    if (!wave) return;
+    wave.drones.forEach(d => { if (!d) return; scene.remove(d.g); d.sign.mesh.material.map.dispose(); d.sign.mesh.material.dispose(); d.cables.geometry.dispose(); });
+    wave = null;
+  }
   // the start: a gantry with lights that go red, red, red… green
   let gantry = null;
   function makeGantry() {
@@ -523,7 +593,7 @@ function createKart(THREE, opt) {
     engineOn(); engineTune(0, 0, 0);
   };
   k.stop = function (quiet) {
-    moving.slice().forEach(removeMoving); gates = null; gantry = null;
+    moving.slice().forEach(removeMoving); gates = null; gantry = null; clearWave();
     parts.slice().forEach(p => { scene.remove(p.m); p.m.material.dispose(); }); parts.length = 0;
     popups.forEach(p => scene.remove(p.s.mesh)); popups.length = 0;
     k.state = 'idle'; countdown = -1; finishLeft = -1;
@@ -546,30 +616,46 @@ function createKart(THREE, opt) {
   };
   // she's ready: the gates appear far ahead
   k.go = function () {
+    // the drones are waiting: she has read them, they may bring the signs now
+    if (k.state === 'gates' && wave && wave.phase === 'hold') { deliver(); return true; }
     if (k.state !== 'cruise') return false;
     k.state = 'gates';
-    const gg = makeGates();
-    // where the smallest letters on the signs get big enough to read on this screen (distance from the camera)
+    gates = null; clearWave();   // the last question's gates (passed) and drones (flying off) are done
+    // the smallest letters on the signs (drawGateSign returns the font size it used)
+    const probe = signPlane(SIGN_W, SIGN_H, SIGN_CW); let minFont = 999;
+    k.answers.forEach((a, i) => { if (a != null) minFont = Math.min(minFont, drawGateSign(probe, a, KART_LANE_COLORS[i], 'idle')); });
+    probe.mesh.material.map.dispose(); probe.mesh.material.dispose();
+    // how far from the camera they're readable on this screen; too close (a phone): bigger signs
     const tanW = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect, screenW = opt.viewWidth ? opt.viewWidth() : innerWidth;
-    const readDistAt = sf => gg.minFont * SIGN_W * sf / SIGN_CW * screenW / (2 * tanW * KART.letterPx);
-    // too late on this screen (a phone): bigger signs, the middle one higher so they don't overlap
+    const readDistAt = sf => minFont * SIGN_W * sf / SIGN_CW * screenW / (2 * tanW * KART.letterPx);
     const sf = Math.min(KART.maxSign, Math.max(1, (camBack + KART.readAhead) / readDistAt(1)));
-    if (sf > 1.02) gg.gates.forEach((g, i) => {
-      g.sign.mesh.scale.set(sf, sf, 1);
-      g.sign.mesh.position.y = 2.75 + SIGN_H * (sf - 1) / 2 + (i === 1 ? SIGN_H * sf * 1.04 : 0);   // the bottom edge stays put
-    });
     const readZ = Math.min(-4, camBack - readDistAt(sf));
+    const holdZ = Math.max(-KART.holdMax, readZ);   // where the drones fly while she reads
     const [rmin, rper, rmax] = KART.gateReadSecs;
     const readTime = Math.min(rmax, rmin + rper * k.answers.filter(a => a != null).join('').length);
-    // they appear a couple of seconds before they get readable
-    const far = Math.min(75, Math.max(40, -readZ + 30));
-    gates = addMoving(gg.g, 'gates', { gates: gg.gates, readZ, readTime, slowTo: 1, reading: false }); gg.g.position.z = -far;
-    // coins and boost pads in front of the gates may stay; the ones near or behind them go
-    moving.filter(m => (m.kind === 'coin' || m.kind === 'pad') && m.obj.position.z < -far + 6).forEach(removeMoving);
+    // the drones come from high up and far away; with big signs the middle one flies higher, so they don't overlap
+    const drones = k.answers.map((a, i) => {
+      if (a == null) return null;
+      const d = makeDrone(i, a, sf), signY = 2.75 + SIGN_H * (sf - 1) / 2 + (sf > 1.02 && i === 1 ? SIGN_H * sf * 1.04 : 0);
+      d.home = new THREE.Vector3(LANES[i], signY + d.hang, holdZ);
+      d.from = new THREE.Vector3(LANES[i] * 1.8, signY + d.hang + 9, holdZ - 45);
+      d.g.position.copy(d.from); scene.add(d.g); return d;
+    });
+    wave = { drones, sf, phase: 'arrive', t: 0, holdZ, readZ, readTime, holdLeft: readTime, reading: false };
+    whoosh(1.3, 300, 900, 0.05);   // the drones buzzing in
     tone(660, 0, 0.12, 'triangle', 0.12); tone(990, 0.08, 0.16, 'triangle', 0.12);
     if (k.onGates) k.onGates();
     return true;
   };
+  // after the reading time: the gates appear ahead (without signs) and the drones bring the signs there
+  function deliver() {
+    wave.phase = 'deliver'; wave.t = 0;
+    const gg = makeGates(); gg.gates.forEach(g => { g.sign.mesh.visible = false; });
+    gates = addMoving(gg.g, 'gates', { gates: gg.gates }); gg.g.position.z = -KART.gateDistance;
+    moving.filter(m => (m.kind === 'coin' || m.kind === 'pad') && m.obj.position.z < -KART.gateDistance + 6).forEach(removeMoving);
+    wave.drones.forEach(d => { if (d) d.start = d.g.position.clone(); });
+    whoosh(1.0, 600, 1500, 0.04);
+  }
   // the lane in screen order (0 = left); her own steering
   k.toLane = function (i) {
     i = Math.max(0, Math.min(2, i));
@@ -584,12 +670,11 @@ function createKart(THREE, opt) {
   // a tap or click: drive to the lane under the pointer (ndc: -1 … 1)
   const rc = new THREE.Raycaster(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
   k.pointer = function (ndc) {
-    // the gates (signs) first, then the road
-    if (gates) {
-      rc.setFromCamera(ndc, camera);
-      const hit = rc.intersectObjects(gates.gates.map(g => g.sign.mesh), false)[0];
-      if (hit) { k.toLane(gates.gates.findIndex(g => g.sign.mesh === hit.object)); return; }
-    }
+    // a sign (on a gate or under a drone) first, then the road
+    rc.setFromCamera(ndc, camera);
+    const signs = gates ? gates.gates.map(g => g.sign.mesh) : wave ? wave.drones.map(d => d && d.sign.mesh) : [];
+    const hit = rc.intersectObjects(signs.filter(m => m && m.visible), false)[0];
+    if (hit) { k.toLane(signs.indexOf(hit.object)); return; }
     rc.setFromCamera(ndc, camera);
     if (rc.ray.intersectPlane(groundPlane, hitP) && hitP.z < 2) {
       const lx = hitP.x * Math.min(1, 12 / Math.max(1, -hitP.z + 6));   // far away the lanes are close together: be forgiving
@@ -687,7 +772,7 @@ function createKart(THREE, opt) {
     s.tex.needsUpdate = true;
   }
   k.podium = function (place) {
-    moving.slice().forEach(removeMoving); gates = null;
+    moving.slice().forEach(removeMoving); gates = null; clearWave();
     k.state = 'podium'; engineOff();
     const g = new THREE.Group(); g.position.z = PODIUM_Z; scene.add(g);
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.1, PODIUM_H, 40), new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 60 }));
@@ -751,7 +836,7 @@ function createKart(THREE, opt) {
     moving.filter(m => (m.kind === 'coin' || m.kind === 'pad') && m.obj.position.z < -40 + 4).forEach(removeMoving);
   };
   // where the gates are and from where they're readable (null when there are none)
-  k.gateInfo = () => gates && { z: gates.obj.position.z, readZ: gates.readZ, slowTo: gates.slowTo, reading: gates.reading };
+  k.gateInfo = () => (wave || gates) && { phase: wave ? wave.phase : 'gates', z: gates ? gates.obj.position.z : null, readZ: wave && wave.readZ, holdZ: wave && wave.holdZ, holdLeft: wave && wave.holdLeft, reading: !!(wave && wave.reading) };
   // seconds the gates still need (null when there are none), for the panel
   k.readLeft = () => k.state === 'cruise' ? readLeft : null;
 
@@ -803,18 +888,10 @@ function createKart(THREE, opt) {
       speed += (want - speed) * Math.min(1, dt * (k.state === 'done' ? 1.2 : 2.2));
       push = Math.min(1, Math.max(0, (want - speed) / Math.max(1, want) * 4) + (boost > 0 ? 0.7 : 0));
     }
-    // slow motion just before the gates
-    // slow motion for the gates: braking over the last RAMP metres before they're readable, so it's fully
-    // slow by then (slow enough to leave the reading time until the gates). By distance, not time:
-    // close gates on a phone would otherwise be reached before the slow motion has kicked in.
-    const RAMP = 10;
-    let ramping = false;
-    if (gates && k.state === 'gates' && gates.obj.position.z > gates.readZ - RAMP) {
-      if (!gates.reading) { gates.reading = true; gates.slowTo = Math.max(0.06, Math.min(1, (-gates.readZ - 0.6) / (gates.readTime * Math.max(1, speed)))); }
-      const e = Math.min(1, (gates.obj.position.z - (gates.readZ - RAMP)) / RAMP);
-      slow = 1 + (gates.slowTo - 1) * e * e * (3 - 2 * e); ramping = true;
-    }
-    if (!ramping) slow += (1 - slow) * Math.min(1, dt * 4);
+    // the drones fly along while she reads; once the gates are there, the last stretch is in mild slow motion
+    if (wave) updateWave(dt, t);
+    const wantSlow = gates && k.state === 'gates' ? KART.finalSlow : 1;
+    slow += (wantSlow - slow) * Math.min(1, dt * 3);
     const d = speed * dt * slow;
     distAcc += d;
 

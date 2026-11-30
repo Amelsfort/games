@@ -42,6 +42,14 @@
   #turn.sideways .phone { animation-name: turn-sideways; }
   @keyframes turn-sideways { 0%, 25% { transform: rotate(0deg); } 55%, 100% { transform: rotate(-90deg); } }
   @media (prefers-reduced-motion: reduce) { #turn .phone { animation: none; } }
+  /* kart race on a phone or tablet: two big buttons to change lanes, bottom left and right of the road */
+  #steer { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    display: flex; justify-content: space-between; padding: 0 16px; pointer-events: none; }
+  #steer[hidden] { display: none; }
+  #steer button { pointer-events: auto; width: 88px; height: 88px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.75);
+    background: rgba(10, 20, 50, 0.45); color: #fff; font: 900 2.4rem/1 "Nunito", "Trebuchet MS", system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+  #steer button:active { background: rgba(255, 255, 255, 0.35); }
   #note { pointer-events: auto; margin: 0; max-width: 34rem; text-align: center; font-size: 0.95rem;
     line-height: 1.4; color: var(--muted); background: var(--chip); padding: 0.5em 0.9em; border-radius: 12px; }
 </style>
@@ -53,6 +61,7 @@
     <button id="vr" hidden>🥽 Speel in VR</button>
     <p id="note" hidden></p>
   </div>
+  <div id="steer" hidden><button id="steer-left" aria-label="Naar links">◀</button><button id="steer-right" aria-label="Naar rechts">▶</button></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1218,17 +1227,36 @@ function start() {
   }
   renderer.domElement.addEventListener('pointermove', setMouse);
   renderer.domElement.addEventListener('pointerleave', () => { mouseIn = false; });
-  let steering = false;   // kart race: keep the finger down and slide to steer
+  // kart race: with a mouse, click (or drag over) the lane to drive to; on a touch screen swipe sideways
+  // (one lane per swipe) or use the ◀ ▶ buttons; a tap on the road does nothing there
+  let steering = false, swipeX = null;
+  const SWIPE_PX = 35;
   renderer.domElement.addEventListener('pointerdown', e => {
     if (renderer.xr.isPresenting) return;
     ensureAudio(); setMouse(e); raycaster.setFromCamera(mouse, camera);
     const hit = hitFromRay();
     if (hit) { selectHit(hit); return; }
-    if (kartOn && phase === 'question') { steering = true; kart.pointer(mouse); }
+    if (kartOn && phase === 'question') { if (e.pointerType === 'touch') swipeX = e.clientX; else { steering = true; kart.pointer(mouse); } }
   });
-  renderer.domElement.addEventListener('pointermove', () => { if (steering && kartOn) kart.pointer(mouse); });
-  window.addEventListener('pointerup', () => { steering = false; });
-  window.addEventListener('pointercancel', () => { steering = false; });
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (!kartOn) return;
+    if (swipeX !== null) {
+      const dx = e.clientX - swipeX;
+      if (Math.abs(dx) > SWIPE_PX) { if (dx < 0) kart.left(); else kart.right(); swipeX = e.clientX; }   // a long swipe can go two lanes
+    } else if (steering) kart.pointer(mouse);
+  });
+  window.addEventListener('pointerup', () => { steering = false; swipeX = null; });
+  window.addEventListener('pointercancel', () => { steering = false; swipeX = null; });
+  const steerEl = document.getElementById('steer');
+  ['left', 'right'].forEach(side => document.getElementById('steer-' + side).addEventListener('pointerdown', e => {
+    e.preventDefault(); ensureAudio(); if (kartOn && phase === 'question') kart[side]();
+  }));
+  // the buttons show during a race on a touch screen, under the road (next to the panel on the left)
+  function updateSteer() {
+    const on = kartOn && phase === 'question' && !kartCeremony && !renderer.xr.isPresenting && matchMedia('(pointer: coarse)').matches;
+    if (steerEl.hidden === on) steerEl.hidden = !on;
+    if (on) { const pl = Math.round(kartLeft * app.clientWidth) + 16 + 'px'; if (steerEl.style.paddingLeft !== pl) steerEl.style.paddingLeft = pl; }
+  }
   // kart race on a keyboard: ◀ ▶ (or A D) to steer, ▲ / space / Enter to bring the gates right away
   window.addEventListener('keydown', e => {
     if (!kartOn || phase !== 'question') return;
@@ -1319,6 +1347,7 @@ function start() {
     }
     // the race moves the camera, and the panels hang in front of it
     if (kartOn) { kartTick(dt, t); if (kartOn) { kart.frame(hudBottom, kartLeft); placeHud(); placePodiumBtn(); } }
+    updateSteer();
     const hovered = new Set();
     if (renderer.xr.isPresenting) {
       controllers.forEach(c => {
