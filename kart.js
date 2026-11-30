@@ -28,6 +28,9 @@ const KART = {
   // [min secs, + secs per letter of the answers, max secs] left until the gates
   letterPx: 14,
   gateReadSecs: [3, 0.08, 7],
+  // small screen: the signs get bigger (up to maxSign ×) until they're readable readAhead metres before the gates
+  readAhead: 10,
+  maxSign: 1.8,
 };
 
 // the lane colours: the same colour on the gate and in the panel
@@ -451,7 +454,8 @@ function createKart(THREE, opt) {
         const p = new THREE.Mesh(gatePostGeo, postMat[i]); p.position.set(px, 1.75, 0); gate.add(p);
         const b = new THREE.Mesh(ballGeo, postMat[i]); b.position.set(px, 3.55, 0); gate.add(b);
       });
-      const sign = signPlane(SIGN_W, SIGN_H, SIGN_CW); sign.mesh.position.set(0, 2.75, 0.05); sign.mesh.renderOrder = BEHIND; gate.add(sign.mesh);
+      // the sign hangs in front of the posts (11 cm thick), also when it's enlarged
+      const sign = signPlane(SIGN_W, SIGN_H, SIGN_CW); sign.mesh.position.set(0, 2.75, 0.2); sign.mesh.renderOrder = BEHIND; gate.add(sign.mesh);
       const font = drawGateSign(sign, k.answers[i] == null ? '' : k.answers[i], KART_LANE_COLORS[i], 'idle');
       if (k.answers[i] != null) minFont = Math.min(minFont, font);
       // a see-through curtain to burst through
@@ -545,15 +549,20 @@ function createKart(THREE, opt) {
     if (k.state !== 'cruise') return false;
     k.state = 'gates';
     const gg = makeGates();
-    // where the smallest letters on the signs get big enough to read on this screen
+    // where the smallest letters on the signs get big enough to read on this screen (distance from the camera)
     const tanW = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect, screenW = opt.viewWidth ? opt.viewWidth() : innerWidth;
-    const letterM = gg.minFont * SIGN_W / SIGN_CW;   // letter size on the sign in metres
-    const readDist = letterM * screenW / (2 * tanW * KART.letterPx);   // distance from the camera
-    const readZ = Math.min(-4, camBack - readDist);
+    const readDistAt = sf => gg.minFont * SIGN_W * sf / SIGN_CW * screenW / (2 * tanW * KART.letterPx);
+    // too late on this screen (a phone): bigger signs, the middle one higher so they don't overlap
+    const sf = Math.min(KART.maxSign, Math.max(1, (camBack + KART.readAhead) / readDistAt(1)));
+    if (sf > 1.02) gg.gates.forEach((g, i) => {
+      g.sign.mesh.scale.set(sf, sf, 1);
+      g.sign.mesh.position.y = 2.75 + SIGN_H * (sf - 1) / 2 + (i === 1 ? SIGN_H * sf * 1.04 : 0);   // the bottom edge stays put
+    });
+    const readZ = Math.min(-4, camBack - readDistAt(sf));
     const [rmin, rper, rmax] = KART.gateReadSecs;
     const readTime = Math.min(rmax, rmin + rper * k.answers.filter(a => a != null).join('').length);
     // they appear a couple of seconds before they get readable
-    const far = Math.min(75, Math.max(40, -readZ + 26));
+    const far = Math.min(75, Math.max(40, -readZ + 30));
     gates = addMoving(gg.g, 'gates', { gates: gg.gates, readZ, readTime, slowTo: 1, reading: false }); gg.g.position.z = -far;
     // coins and boost pads in front of the gates may stay; the ones near or behind them go
     moving.filter(m => (m.kind === 'coin' || m.kind === 'pad') && m.obj.position.z < -far + 6).forEach(removeMoving);
@@ -795,13 +804,17 @@ function createKart(THREE, opt) {
       push = Math.min(1, Math.max(0, (want - speed) / Math.max(1, want) * 4) + (boost > 0 ? 0.7 : 0));
     }
     // slow motion just before the gates
-    // slow motion once the signs are readable: slow enough to leave the reading time until the gates
-    let wantSlow = 1;
-    if (gates && k.state === 'gates' && gates.obj.position.z > gates.readZ) {
+    // slow motion for the gates: braking over the last RAMP metres before they're readable, so it's fully
+    // slow by then (slow enough to leave the reading time until the gates). By distance, not time:
+    // close gates on a phone would otherwise be reached before the slow motion has kicked in.
+    const RAMP = 10;
+    let ramping = false;
+    if (gates && k.state === 'gates' && gates.obj.position.z > gates.readZ - RAMP) {
       if (!gates.reading) { gates.reading = true; gates.slowTo = Math.max(0.06, Math.min(1, (-gates.readZ - 0.6) / (gates.readTime * Math.max(1, speed)))); }
-      wantSlow = gates.slowTo;
+      const e = Math.min(1, (gates.obj.position.z - (gates.readZ - RAMP)) / RAMP);
+      slow = 1 + (gates.slowTo - 1) * e * e * (3 - 2 * e); ramping = true;
     }
-    slow += (wantSlow - slow) * Math.min(1, dt * 4);
+    if (!ramping) slow += (1 - slow) * Math.min(1, dt * 4);
     const d = speed * dt * slow;
     distAcc += d;
 
