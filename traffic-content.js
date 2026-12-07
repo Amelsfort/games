@@ -1,6 +1,8 @@
 /* =====================================================================
    CONTENT OF THE TRAFFIC GAME (Verkeersheld), matched to the test prep for
-   groups 5-6, lessons 3 & 4 (right of way and going first).
+   groups 5-6, lessons 3 & 4 (right of way and going first) and lessons 5 & 6
+   (crossing at a pedestrian light and between parked cars, going first when
+   you walk, exits and driveways, paved and unpaved roads, the bus).
 
    1. SIGNS        – every sign with its meaning
    2. SITUATIONS   – crossings with road users and the right order
@@ -409,6 +411,25 @@ const SITUATIONS = {
                  Put whatever crosses your road on 'south' or in a pose: with 2 answers you turn
                  left or right, so whatever stands straight ahead ('north') you never meet.
                  Questions that say which way you go ('Je fietst rechtdoor…') don't fit a route.
+   In a quiz level a question with 'show' is played out in 3D: you stand at the crossing (coming
+   from 'south'), the answers float above it, and after answering it plays out the right way.
+   Extra things only for these scenes:
+                   me: 'walk'           – you walk instead of ride (default: your bike)
+                     at: 'south'        – the road you cross (default south), d: how far from the
+                                          middle (default 2.0), dir: -1 cross from right to left
+                     along: true        – you walk along the right-hand pavement, past a driveway
+                                          and across the side road on the right
+                     aid: 'cane' | 'crutches' – you see badly / walk badly
+                   mePose: 'driveway'   – you come out of a driveway (uitrit, oprit) on your bike
+                   turn: 'right'        – which way you ride (default straight)
+                   stay: true           – you don't go (e.g. wait for the next green light)
+                   scenery: village | city | forest | polder
+                 and in 'show':
+                   { type: 'pedestrian', aid: 'cane' }  – someone with a white cane (or 'crutches')
+                   { type: 'pedestrian', along: true }  – walks along the pavement past the driveway
+                   { type: 'car', …, stopD: 6 }         – waits further back on its road
+                   { parked: 'south', driver: true }    – parked cars with a gap (the kijklijn); driver: someone in a car
+                   { pedLight: 'green' | 'flash' | 'red', tick: true } – a pedestrian light where you cross (tick: it ticks)
    situation:    (optional) true for a question about a traffic situation ('Wie gaat voor?')
                  that has no 'show'. A question with 'show' is a situation question anyway.
                  To turn around at a closed road the player gets a knowledge question:
@@ -559,14 +580,14 @@ const QUESTIONS = {
     explanation: 'Een voetganger die bij het zebrapad wil oversteken, laat je voorgaan.',
   },
   'goFirst-11': {
+    show: [{ type: 'pedestrian', at: 'south', aid: 'crutches', first: true }],
     question: 'Je fietst. Een voetganger die slecht kan lopen, wil oversteken. Wie gaat voor?',
-    show: [{ type: 'pedestrian', at: 'south', first: true }],
     answers: ['Ik', 'De voetganger'], correct: 1,
     explanation: 'Een voetganger die slecht kan lopen, laat je voorgaan.',
   },
   'goFirst-12': {
+    show: [{ type: 'pedestrian', at: 'south', aid: 'cane', first: true }],
     question: 'Je fietst. Een voetganger die slecht ziet of blind is, wil oversteken. Wie gaat voor?',
-    show: [{ type: 'pedestrian', at: 'south', first: true }],
     answers: ['Ik', 'De voetganger'], correct: 1,
     explanation: 'Een voetganger die slecht ziet of blind is, laat je voorgaan.',
   },
@@ -577,6 +598,7 @@ const QUESTIONS = {
     explanation: 'Een voertuig met blauwe zwaailichten en een sirene laat je altijd voorgaan.',
   },
   'goFirst-14': {
+    turn: 'right',
     question: 'Je slaat rechtsaf, een kleine bocht. Een auto van de overkant slaat dezelfde weg in met een grote bocht. Wie gaat voor?', situation: true,
     show: [{ type: 'car', color: 'yellow', from: 'north', turn: 'left' }],
     answers: ['Ik', 'De auto'], correct: 0,
@@ -592,6 +614,273 @@ const QUESTIONS = {
     show: [{ type: 'car', color: 'red', from: 'north', turn: 'left' }],
     answers: ['Ik', 'De auto'], correct: 0,
     explanation: 'Wie rechtdoor op dezelfde weg wil, gaat voor op verkeer dat voor je langs wil afslaan.',
+  },
+  'goFirst-17': {
+    question: 'Je fietst. Een voetganger komt uit een onverharde weg (een zandpad). Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De voetganger'], correct: 0,
+    explanation: 'Een voetganger die uit een onverharde weg komt, laat jou voorgaan.',
+  },
+
+  // --- exits and driveways (lessons 5 & 6) ---
+  'exit-1': {
+    question: 'Je fietst zelf uit een uitrit de weg op. Wie laat je voorgaan?',
+    answers: ['Bestuurders én voetgangers van links en rechts', 'Alleen auto\'s van rechts', 'Niemand, ik ga voor'], correct: 0,
+    explanation: 'Kom je zelf uit een uitrit? Dan laat je bestuurders én voetgangers van links en rechts voorgaan.',
+  },
+  'exit-2': {
+    mePose: 'driveway', show: [{ type: 'pedestrian', along: true, first: true }],
+    question: 'Je fietst uit een uitrit. Op de stoep loopt een voetganger. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De voetganger'], correct: 1,
+    explanation: 'Wie uit een uitrit komt, laat iedereen voorgaan: ook voetgangers.',
+  },
+  'exit-3': {
+    mePose: 'driveway', show: [{ type: 'car', color: 'blue', from: 'south', turn: 'straight', stopD: 6.0, first: true }],
+    question: 'Je fietst van een oprit de weg op. Er komt een auto aan. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 1,
+    explanation: 'Bij een oprit gelden dezelfde regels als bij een uitrit: wie eraf komt, laat iedereen voorgaan.',
+  },
+  'exit-4': {
+    question: 'Gelden de voorgaanregels van een uitrit ook bij een oprit?',
+    answers: ['Ja', 'Nee'], correct: 0,
+    explanation: 'Ja. Wie van een uitrit of oprit komt, laat de anderen voorgaan.',
+  },
+
+  // --- paved and unpaved (lessons 5 & 6) ---
+  'unpaved-1': {
+    question: 'Wat is een onverharde weg?',
+    answers: ['Een weg of fietspad zonder steen of asfalt', 'Een weg met veel kuilen', 'Een weg zonder borden'], correct: 0,
+    explanation: 'Een weg of fietspad zonder steen of asfalt heet onverhard, bijvoorbeeld een zandpad.',
+  },
+  'unpaved-2': {
+    show: [{ unpaved: 'south' }, { type: 'car', color: 'blue', from: 'east', turn: 'straight', first: true }],
+    question: 'Je fietst over een zandpad naar een asfaltweg. Op de asfaltweg rijdt een auto. Wie gaat er eerst?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 1,
+    explanation: 'Rijd je op de onverharde weg? Dan geef je voorrang aan bestuurders op de verharde weg.',
+  },
+  'unpaved-3': {
+    show: [{ unpaved: 'east' }, { type: 'car', color: 'green', from: 'east', turn: 'straight' }],
+    question: 'Je fietst op een asfaltweg. Een auto komt uit een zandpad. Wie gaat er eerst?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Rijd je op de verharde weg? Dan krijg je voorrang van bestuurders op de onverharde weg.',
+  },
+  'unpaved-4': {
+    me: 'walk', show: [{ unpaved: 'east' }, { type: 'car', color: 'red', from: 'east', turn: 'left', first: true }],
+    question: 'Je loopt op een asfaltweg en wilt oversteken. Een auto komt uit een zandpad van rechts. Wie gaat er eerst?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 1,
+    explanation: 'Als voetganger laat je bestuurders uit een zijweg van links of rechts voorgaan. Of die weg verhard of onverhard is, maakt niet uit.',
+  },
+  'unpaved-5': {
+    question: 'Een fietspad van klinkers (stenen). Is dat verhard of onverhard?',
+    answers: ['Verhard', 'Onverhard'], correct: 0,
+    explanation: 'Een weg of fietspad van steen of asfalt is verhard. Zonder steen of asfalt is hij onverhard.',
+  },
+
+  // --- the bus and the built-up area (lessons 5 & 6) ---
+  'bus-1': {
+    question: 'Voor wie gelden de voorgaanregels bij een bus die wegrijdt bij de halte?',
+    answers: ['Alleen voor bestuurders onderling', 'Ook voor voetgangers', 'Alleen voor auto\'s'], correct: 0,
+    explanation: 'De voorgaanregels bij een bus gelden alleen voor bestuurders onderling. Een fietser is ook een bestuurder.',
+  },
+  'bus-2': {
+    question: 'Wanneer ben je binnen de bebouwde kom?',
+    answers: ['Als je in een stad of dorp bent', 'Als je in het bos bent', 'Als je op een zandpad bent'], correct: 0,
+    explanation: 'Je bent binnen de bebouwde kom als je in een stad of dorp bent.',
+  },
+  'bus-3': {
+    question: 'Wanneer ben je buiten de bebouwde kom?',
+    answers: ['Als je de grens van het dorp of de stad voorbij bent', 'Als je in het centrum van de stad bent', 'Als je bij een bushalte bent'], correct: 0,
+    explanation: 'Je bent buiten de bebouwde kom als je de grens van het dorp of de stad voorbij bent.',
+  },
+  'bus-4': {
+    scenery: 'polder', show: [{ type: 'bus', color: 'yellow', pose: 'busStop' }],
+    question: 'Je fietst tussen de weilanden, ver buiten het dorp. Een bus wil wegrijden bij de halte. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De bus'], correct: 0,
+    explanation: 'Buiten de bebouwde kom mag jij voorgaan als een bus bij de halte wil wegrijden.',
+  },
+  'bus-5': {
+    scenery: 'city', show: [{ type: 'bus', color: 'yellow', pose: 'busStop', first: true }],
+    question: 'Je fietst door de stad. Een bus wil wegrijden bij de halte. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De bus'], correct: 1,
+    explanation: 'Binnen de bebouwde kom (in een stad of dorp) laat je de bus voorgaan als hij bij de halte wil wegrijden.',
+  },
+
+  // --- crossing at a pedestrian light (lessons 5 & 6) ---
+  'light-1': {
+    me: 'walk', show: [{ pedLight: 'green' }, { type: 'car', color: 'red', from: 'east', turn: 'left' }],
+    question: 'Het voetgangerslicht is groen. Wat doe je tijdens het oversteken?',
+    answers: ['Blijven kijken naar links en rechts', 'Alleen naar het lampje kijken', 'Rennen'], correct: 0,
+    explanation: 'Ook als het licht groen is, blijf je kijken. Zo zie je of het verkeer van links en rechts je echt voor laat gaan.',
+  },
+  'light-2': {
+    question: 'Wat betekent groen knipperend licht bij een voetgangerslicht?',
+    answers: ['Het licht wordt bijna rood', 'Je mag rustig gaan oversteken', 'Het licht is kapot'], correct: 0,
+    explanation: 'Groen knipperend licht betekent dat het licht bijna rood wordt.',
+  },
+  'light-3': {
+    question: 'Je loopt al op de weg en het groene licht gaat knipperen. Wat doe je?',
+    answers: ['Vlot doorlopen', 'Rennen', 'Teruglopen naar de stoep'], correct: 0,
+    explanation: 'Loop vlot door. Ga niet rennen en ga niet terug.',
+  },
+  'light-4': {
+    me: 'walk', stay: true, show: [{ pedLight: 'flash' }, { type: 'car', color: 'blue', from: 'north', turn: 'straight' }],
+    question: 'Je staat nog op de stoep en het groene licht knippert. Wat doe je?',
+    answers: ['Niet oversteken en wachten', 'Snel oversteken', 'Rennen, dan haal je het nog'], correct: 0,
+    explanation: 'Knippert het groene licht als je nog op de stoep staat? Ga dan niet oversteken. Wacht op het volgende groen.',
+  },
+  'light-5': {
+    me: 'walk', show: [{ pedLight: 'green', tick: true }, { type: 'pedestrian', at: 'south', d: 2.6, aid: 'cane', first: true }],
+    question: 'Bij een voetgangerslicht hoor je soms tikken. Voor wie is dat?',
+    answers: ['Voor slechtziende of blinde mensen', 'Voor de auto\'s', 'Voor fietsers'], correct: 0,
+    explanation: 'Aan het tempo van het tikken horen slechtziende of blinde mensen of ze kunnen oversteken.',
+  },
+  'light-6': {
+    question: 'Hoe hoort een blinde aan het tikken of hij kan oversteken?',
+    answers: ['Aan het tempo van het tikken', 'Aan hoe hard het tikt', 'Dat kan hij niet horen'], correct: 0,
+    explanation: 'Aan het tempo van het tikken horen slechtziende of blinde mensen of ze kunnen oversteken.',
+  },
+
+  // --- crossing a street with parked cars (lessons 5 & 6) ---
+  'parked-1': {
+    me: 'walk', d: 4.15, dir: -1, show: [{ parked: 'south', driver: true }],
+    question: 'Je wilt oversteken in een straat met geparkeerde auto\'s. Wat doe je eerst?',
+    answers: ['Kijken of er iemand in een auto zit', 'Meteen tussen de auto\'s gaan staan', 'Meteen de weg op lopen'], correct: 0,
+    explanation: 'Kijk eerst of er iemand in een auto zit. Want die auto kan gaan wegrijden.',
+  },
+  'parked-2': {
+    question: 'Waarom kijk je of er iemand in een geparkeerde auto zit?',
+    answers: ['Die auto kan gaan wegrijden', 'Om gedag te zwaaien', 'Dat hoeft niet'], correct: 0,
+    explanation: 'Zit er iemand in de auto? Dan kan die auto gaan wegrijden.',
+  },
+  'parked-3': {
+    me: 'walk', d: 4.15, dir: -1, show: [{ parked: 'south' }],
+    question: 'Waar ga je staan als je tussen geparkeerde auto\'s wilt oversteken?',
+    answers: ['Tussen de auto\'s, bij de kijklijn', 'Op de stoep', 'Midden op de weg'], correct: 0,
+    explanation: 'Ga tussen de geparkeerde auto\'s staan. Daar zie je goed of er verkeer aankomt.',
+  },
+  'parked-4': {
+    me: 'walk', d: 4.15, dir: -1, show: [{ parked: 'south' }],
+    question: 'Hoe heet de plek waar jij de bestuurders goed kunt zien en zij jou?',
+    answers: ['De kijklijn', 'De stopstreep', 'De haaientanden'], correct: 0,
+    explanation: 'De plaats waar je de bestuurders op de weg goed kunt zien en zij jou, heet de kijklijn.',
+  },
+  'parked-5': {
+    me: 'walk', d: 4.15, dir: -1, show: [{ parked: 'south' }],
+    question: 'Je staat bij de kijklijn. Hoe kijk je?',
+    answers: ['Links, rechts en nog een keer links', 'Alleen naar rechts', 'Rechts en dan gaan'], correct: 0,
+    explanation: 'Kijk naar links, naar rechts en nog een keer naar links.',
+  },
+  'parked-6': {
+    question: 'Er komt geen verkeer aan. Hoe steek je over?',
+    answers: ['Rustig en recht, en blijven kijken', 'Schuin, dat is korter', 'Rennen zonder te kijken'], correct: 0,
+    explanation: 'Steek rustig en recht over. Tijdens het oversteken blijf je kijken of er geen verkeer aankomt.',
+  },
+  'parked-7': {
+    question: 'Je steekt over en ziet toch iets aankomen. Wat doe je?',
+    answers: ['Iets sneller lopen', 'Stil blijven staan op de weg', 'Teruglopen'], correct: 0,
+    explanation: 'Zie je tijdens het oversteken iets aankomen? Ga dan iets sneller lopen.',
+  },
+  'parked-8': {
+    me: 'walk', d: 4.15, dir: -1, show: [{ parked: 'south' }, { type: 'car', color: 'red', from: 'north', turn: 'straight', first: true }],
+    question: 'Je staat bij de kijklijn en er komt verkeer aan. Wat doe je?',
+    answers: ['Wachten en daarna opnieuw kijken', 'Snel voor het verkeer langs', 'Wachten en dan meteen gaan'], correct: 0,
+    explanation: 'Komt er verkeer aan? Wacht tot het voorbij is en begin opnieuw met kijken: links, rechts en nog een keer links.',
+  },
+
+  // --- going first when you walk (lessons 5 & 6) ---
+  'walk-1': {
+    me: 'walk', along: true, show: [{ type: 'car', color: 'green', pose: 'reversing' }],
+    question: 'Je loopt op de stoep. Een auto rijdt achteruit de weg op. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Ook als je loopt: wie achteruitrijdt, laat jou voorgaan.',
+  },
+  'walk-2': {
+    me: 'walk', along: true, show: [{ type: 'car', color: 'blue', pose: 'driveway', sign: 'parking' }],
+    question: 'Je loopt. Een auto komt van een parkeerplaats. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Wie van een parkeerplaats komt, laat jou voorgaan, ook als je loopt.',
+  },
+  'walk-3': {
+    me: 'walk', along: true, show: [{ type: 'car', color: 'white', pose: 'driveway' }],
+    question: 'Je loopt op de stoep. Een auto komt uit een uitrit. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Krijg je als voetganger te maken met iemand die uit een uitrit komt? Dan mag jij voorgaan.',
+  },
+  'walk-4': {
+    me: 'walk', along: true, show: [{ type: 'car', color: 'orange', pose: 'driveway' }],
+    question: 'Je loopt. Iemand komt van een erf. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De ander'], correct: 0,
+    explanation: 'Wie van een erf komt, laat jou voorgaan.',
+  },
+  'walk-5': {
+    me: 'walk', along: true, show: [{ type: 'car', color: 'purple', pose: 'driveway' }],
+    question: 'Je loopt. Iemand komt van een oprit. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De ander'], correct: 0,
+    explanation: 'Wie van een oprit komt, laat jou voorgaan.',
+  },
+  'walk-6': {
+    me: 'walk', along: true, show: [{ type: 'car', color: 'red', from: 'south', turn: 'right' }],
+    question: 'Je loopt rechtdoor op de stoep. Een auto op dezelfde weg wil voor je langs een zijstraat in. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Wil je rechtdoor op dezelfde weg en wil ander verkeer voor je langs afslaan? Dan ga jij voor.',
+  },
+  'walk-7': {
+    me: 'walk', aid: 'crutches', show: [{ type: 'car', color: 'blue', from: 'north', turn: 'straight' }],
+    question: 'Je hebt je been gebroken en loopt met krukken. Je wilt oversteken. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Als je slecht kunt lopen, ga jij voor.',
+  },
+  'walk-8': {
+    me: 'walk', aid: 'cane', show: [{ type: 'car', color: 'yellow', from: 'east', turn: 'left' }],
+    question: 'Je bent blind en loopt met een witte stok. Je wilt oversteken. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Als je slecht ziet of blind bent, ga jij voor.',
+  },
+  'walk-9': {
+    me: 'walk', show: [{ zebra: 'south' }, { type: 'car', color: 'green', from: 'north', turn: 'straight' }],
+    question: 'Je wilt bij het zebrapad oversteken. Er komt een auto aan. Wie gaat voor?', situation: true, sign: 'zebra',
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Wil je bij het zebrapad oversteken? Dan ga jij voor.',
+  },
+  'walk-10': {
+    me: 'walk', show: [{ type: 'ambulance', from: 'west', turn: 'right', first: true }],
+    question: 'Je loopt. Er komt een auto met blauwe zwaailichten en een sirene. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 1,
+    explanation: 'Een voertuig met blauwe zwaailichten en een sirene laat je altijd voorgaan.',
+  },
+  'walk-11': {
+    me: 'walk', show: [{ type: 'car', color: 'orange', from: 'west', turn: 'right', first: true }],
+    question: 'Je loopt en wilt oversteken. Een auto komt uit een zijweg van links. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De auto'], correct: 1,
+    explanation: 'Als je loopt, laat je bestuurders uit een zijweg van links of rechts voorgaan.',
+  },
+  'walk-12': {
+    me: 'walk', show: [{ zebra: 'south' }, { type: 'car', color: 'purple', from: 'east', turn: 'left' }],
+    question: 'Je wilt bij het zebrapad oversteken. Een auto komt uit een zijweg van rechts. Wie gaat voor?', situation: true, sign: 'zebra',
+    answers: ['Ik', 'De auto'], correct: 0,
+    explanation: 'Bij een zebrapad ga jij voor. De regel "bestuurders uit een zijweg gaan voor" geldt niet bij een zebrapad, bij verkeerslichten of bij een op- of uitrit.',
+  },
+  'walk-13': {
+    me: 'walk', along: true, show: [{ unpaved: 'south' }, { type: 'bike', from: 'east', turn: 'straight', first: true }],
+    question: 'Je loopt over een zandpad naar een asfaltweg. Op de asfaltweg komt een fietser. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De fietser'], correct: 1,
+    explanation: 'Kom je lopend uit een onverharde weg? Dan laat je de ander voorgaan.',
+  },
+  'walk-14': {
+    me: 'walk', along: true, aid: 'crutches', show: [{ unpaved: 'south' }, { type: 'bike', from: 'east', turn: 'straight' }],
+    question: 'Je loopt slecht en komt over een zandpad bij een asfaltweg. Er komt een fietser. Wie gaat voor?', situation: true,
+    answers: ['Ik', 'De fietser'], correct: 0,
+    explanation: 'Als je slecht kunt lopen of slecht ziet, ga jij voor. Ook als je uit een onverharde weg komt.',
+  },
+  'walk-15': {
+    question: 'Je loopt. Een bus wil wegrijden bij de halte. Gelden de voorgaanregels voor de bus ook voor jou?',
+    answers: ['Nee', 'Ja'], correct: 0,
+    explanation: 'De voorgaanregels bij een bus gelden alleen voor bestuurders onderling, niet voor voetgangers.',
+  },
+  'walk-16': {
+    me: 'walk', show: [{ type: 'car', color: 'red', from: 'east', turn: 'left', first: true }],
+    question: 'Jij mag voorgaan, maar de auto remt niet af. Wat doe je?', situation: true,
+    answers: ['Goed kijken en zo nodig wachten', 'Gewoon doorlopen, ik mag toch voor'], correct: 0,
+    explanation: 'Ook al mag jij voorgaan, kijk goed of de ander wel voor je stopt.',
   },
 };
 
@@ -648,7 +937,7 @@ const ROUTES = {
     ],
     stops: [
       { story: 'Het is zaterdag en je fietst naar {prize}. Bij elke kruising kies je de weg met het goede antwoord.',
-        questions: ['rule-4', 'rule-1', 'rule-5', 'rule-2', 'goFirst-2'] },
+        questions: ['rule-4', 'rule-1', 'rule-5', 'rule-2', 'goFirst-2', 'unpaved-1', 'bus-2'] },
       { story: 'Op deze gewone kruising komt er nog iemand aan.',
         situations: ['right-1', 'right-3', 'right-5'] },
       { story: 'Je fietst door het dorp. Bij de volgende kruising staat een bord.', scenery: 'village',
@@ -678,33 +967,50 @@ const ROUTES = {
               finalTest  – a mix of all levels that are switched on
    enabled:   false = this level is not in the game (yet)
    count:     how many questions (empty = all)
+   lessons:   which lessons (LESSONS) the level belongs to. On the map the player picks
+              the lessons to practise; a level without lessons (the final test) is always
+              there, and then mixes the levels on the map. At most 12 levels fit on the map.
+   In a quiz level a question with 'show' is played out in 3D at the crossing (see QUESTIONS).
    --------------------------------------------------------------------- */
-const LEVELS = [
-  { id: 'voorrang-voorgaan', title: 'Voorrang of voorgaan?', kind: 'quiz', questions: ['rule-1', 'rule-2', 'rule-3', 'rule-4', 'rule-5', 'rule-6', 'rule-11'],
-    explanation: 'Voorrang: tussen bestuurders, op kruisingen, met verkeer uit een zijweg.\nVoorgaan: voor bestuurders én voetgangers, met verkeer op dezelfde weg (tegemoet of achterop).\nLet op: een fietser is ook een bestuurder!' },
+const LESSONS = [
+  { id: '3-4', title: 'Les 3 & 4' },
+  { id: '5-6', title: 'Les 5 & 6' },
+];
 
-  { id: 'rechts', title: 'Gewone kruising', kind: 'crossing', situations: ['right-1', 'right-2', 'right-3', 'right-4', 'right-5', 'right-6'],
+const LEVELS = [
+  { id: 'voorrang-voorgaan', lessons: ['3-4', '5-6'], title: 'Voorrang of voorgaan?', kind: 'quiz', count: 10, questions: ['rule-1', 'rule-2', 'rule-3', 'rule-4', 'rule-5', 'rule-6', 'rule-11', 'unpaved-1', 'unpaved-5', 'bus-1', 'bus-2', 'bus-3', 'exit-4'],
+    explanation: 'Voorrang: tussen bestuurders, op kruisingen, met verkeer uit een zijweg.\nVoorgaan: voor bestuurders én voetgangers, met verkeer op dezelfde weg (tegemoet of achterop).\nLet op: een fietser is ook een bestuurder! Een weg zonder steen of asfalt is onverhard.' },
+
+  { id: 'rechts', lessons: ['3-4'], title: 'Gewone kruising', kind: 'crossing', situations: ['right-1', 'right-2', 'right-3', 'right-4', 'right-5', 'right-6'],
     explanation: 'Een gewone kruising heeft geen voorrangsborden of voorrangstekens, en de wegen zijn verhard.\nGeef voorrang aan bestuurders van rechts. Van links krijg je voorrang.\nTik de weggebruikers aan in de volgorde waarin ze mogen gaan.' },
 
-  { id: 'voorrangsborden', title: 'Voorrangsborden', kind: 'signs', families: ['priority'], count: 10,
+  { id: 'voorrangsborden', lessons: ['3-4'], title: 'Voorrangsborden', kind: 'signs', families: ['priority'], count: 10,
     explanation: 'Voorrangsborden gelden alleen voor bestuurders onderling.\nRuit: voorrangsweg. Driehoek met de punt omlaag: voorrang verlenen (haaientanden). Achthoek: stop.\nDriehoek met een dikke streep: jij krijgt voorrang op de volgende kruising.' },
 
-  { id: 'haaientanden', title: 'Voorrangskruising', kind: 'crossing', situations: ['yield-1', 'yield-2', 'yield-3', 'yield-4', 'yield-5', 'yield-6'],
+  { id: 'haaientanden', lessons: ['3-4'], title: 'Voorrangskruising', kind: 'crossing', situations: ['yield-1', 'yield-2', 'yield-3', 'yield-4', 'yield-5', 'yield-6'],
     explanation: 'Bij een voorrangskruising staan voorrangsborden langs de weg en haaientanden op het wegdek.\nHaaientanden of een stopbord? Geef voorrang aan bestuurders van links én rechts.\nBij een stopbord stop je altijd voor de stopstreep.' },
 
-  { id: 'afslaan', title: 'Rechtdoor en afslaan', kind: 'crossing', situations: ['turning-1', 'turning-2', 'turning-3', 'turning-4', 'turning-5', 'turning-6'],
+  { id: 'oversteken', lessons: ['5-6'], title: 'Veilig oversteken', kind: 'quiz', count: 12, questions: ['light-1', 'light-2', 'light-3', 'light-4', 'light-5', 'light-6',
+      'parked-1', 'parked-2', 'parked-3', 'parked-4', 'parked-5', 'parked-6', 'parked-7', 'parked-8'],
+    explanation: 'Voetgangerslicht: ook bij groen blijf je kijken. Knippert groen? Loop vlot door, niet rennen of terug. Sta je nog op de stoep, wacht dan.\nGeparkeerde auto\'s: zit er iemand in? Ga tussen de auto\'s staan bij de kijklijn. Kijk links, rechts en nog een keer links.' },
+
+  { id: 'lopen', lessons: ['5-6'], title: 'Voorgaan als je loopt', kind: 'quiz', count: 12, questions: ['walk-1', 'walk-2', 'walk-3', 'walk-4', 'walk-5', 'walk-6', 'walk-7', 'walk-8', 'walk-9', 'walk-10', 'walk-11', 'walk-12', 'walk-13', 'walk-14', 'walk-15', 'walk-16', 'unpaved-4'],
+    explanation: 'Je loopt. Je gaat voor bij iemand die achteruitrijdt, van een parkeerplaats, uitrit, erf of oprit komt, als je rechtdoor gaat, slecht loopt, slecht ziet of bij het zebrapad.\nJe laat voorgaan: zwaailicht met sirene, bestuurders uit een zijweg (niet bij zebrapad, verkeerslicht of uitrit), en als je uit een onverharde weg komt.' },
+
+  { id: 'afslaan', lessons: ['3-4', '5-6'], title: 'Rechtdoor en afslaan', kind: 'crossing', situations: ['turning-1', 'turning-2', 'turning-3', 'turning-4', 'turning-5', 'turning-6'],
     explanation: 'Dit zijn voorgaanregels, met verkeer op dezelfde weg.\nRechtdoor gaat voor op wie voor je langs wil afslaan.\nSlaan twee dezelfde weg in? Dan gaat de kleine bocht voor de grote bocht.' },
 
-  { id: 'zebrapad', title: 'Voetgangers', kind: 'crossing', situations: ['zebra-1', 'zebra-2', 'zebra-3', 'zebra-4', 'zebra-5'],
+  { id: 'zebrapad', lessons: ['3-4', '5-6'], title: 'Voetgangers', kind: 'crossing', situations: ['zebra-1', 'zebra-2', 'zebra-3', 'zebra-4', 'zebra-5'],
     explanation: 'Wil een voetganger bij het zebrapad oversteken? Dan laat je hem voorgaan.\nIs er geen zebrapad of verkeerslicht? Dan ga jij als fietser voor.' },
 
-  { id: 'ambulance', title: 'Zwaailicht en sirene', kind: 'crossing', situations: ['ambulance-1', 'ambulance-2', 'ambulance-3', 'ambulance-4', 'ambulance-5', 'ambulance-6', 'ambulance-7'],
+  { id: 'ambulance', lessons: ['3-4', '5-6'], title: 'Zwaailicht en sirene', kind: 'crossing', situations: ['ambulance-1', 'ambulance-2', 'ambulance-3', 'ambulance-4', 'ambulance-5', 'ambulance-6', 'ambulance-7'],
     explanation: 'Een voertuig met blauwe zwaailichten én een sirene laat je altijd voorgaan, wat de borden ook zeggen. Kijk goed: staan de zwaailichten uit? Dan is het een gewone auto en gelden de gewone regels.' },
 
-  { id: 'voorgaan', title: 'Wie gaat voor?', kind: 'quiz', count: 12, questions: ['goFirst-1', 'goFirst-2', 'goFirst-3', 'goFirst-4', 'goFirst-5', 'goFirst-6', 'goFirst-7', 'goFirst-8', 'goFirst-9', 'goFirst-10', 'goFirst-11', 'goFirst-12', 'goFirst-13', 'goFirst-14', 'goFirst-15', 'goFirst-16', 'sign-1', 'sign-4'],
-    explanation: 'Je fietst. Je gaat voor bij: een bus buiten de bebouwde kom, iemand die achteruitrijdt, van een parkeerplaats, uitrit, erf of oprit komt, of uit een onverharde weg komt.\nJe laat voorgaan: een bus binnen de bebouwde kom, zwaailicht met sirene, en voetgangers bij het zebrapad, die slecht lopen of slecht zien.' },
+  { id: 'voorgaan', lessons: ['3-4', '5-6'], title: 'Wie gaat voor?', kind: 'quiz', count: 15, questions: ['goFirst-1', 'goFirst-2', 'goFirst-3', 'goFirst-4', 'goFirst-5', 'goFirst-6', 'goFirst-7', 'goFirst-8', 'goFirst-9', 'goFirst-10', 'goFirst-11', 'goFirst-12', 'goFirst-13', 'goFirst-14', 'goFirst-15', 'goFirst-16', 'goFirst-17', 'sign-1', 'sign-4',
+      'exit-1', 'exit-2', 'exit-3', 'unpaved-2', 'unpaved-3', 'bus-4', 'bus-5'],
+    explanation: 'Je fietst. Je gaat voor bij: een bus buiten de bebouwde kom, iemand die achteruitrijdt, van een parkeerplaats, uitrit, erf of oprit komt, of uit een onverharde weg komt.\nJe laat voorgaan: een bus binnen de bebouwde kom, zwaailicht met sirene, en voetgangers bij het zebrapad, die slecht lopen of slecht zien.\nKom je zelf uit een uitrit, oprit of zandpad? Dan laat jij de anderen voorgaan.' },
 
-  { id: 'fietstocht', title: 'Fietstocht', kind: 'route', route: 'fietstocht',
+  { id: 'fietstocht', lessons: ['3-4', '5-6'], title: 'Fietstocht', kind: 'route', route: 'fietstocht',
     explanation: 'Fiets naar een leuke plek! Bij elke kruising krijg je een vraag. Tik op de weg met het goede antwoord.\nOf je goed zat, merk je pas verderop. Loopt de weg dood? Dan beantwoord je een extra vraag om om te keren.\nOp sommige kruisingen moet je zeggen wie er eerst mag.' },
 
   { id: 'eindtoets', title: 'Eindtoets', kind: 'finalTest', count: 15,

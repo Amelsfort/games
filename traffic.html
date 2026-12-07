@@ -99,7 +99,25 @@ function start() {
     if (q && q.question && Array.isArray(q.answers) && q.answers.length >= 2 && q.answers.length <= 4 && q.answers[q.correct] !== undefined) QS[k] = q;
   }
   const RTS = typeof ROUTES === 'object' && ROUTES ? ROUTES : {};
-  const LVLS = (HAS_CONTENT ? LEVELS : []).filter(l => l && l.id && l.enabled !== false).slice(0, 12);
+  const ALL_LVLS = (HAS_CONTENT ? LEVELS : []).filter(l => l && l.id && l.enabled !== false);
+  // Lessons (LESSONS in traffic-content.js): on the map the player picks which lessons to practise. A level shows when one
+  // of its lessons is picked; a level without lessons (the final test) always shows. The choice is kept on this device.
+  const lessonsOf = l => [].concat(l.lessons || []);
+  const LESSON_LIST = (typeof LESSONS !== 'undefined' && Array.isArray(LESSONS) ? LESSONS : [])
+    .filter(x => x && x.id && ALL_LVLS.some(l => lessonsOf(l).includes(x.id)));
+  let pickLessons = new Set(LESSON_LIST.map(x => x.id));
+  try {
+    const s = JSON.parse(localStorage.getItem('traffic-lessons') || 'null');
+    const ok = Array.isArray(s) ? s.filter(id => LESSON_LIST.some(x => x.id === id)) : [];
+    if (ok.length) pickLessons = new Set(ok);
+  } catch (e) {}
+  const MAX_LEVELS = 12;   // the map has room for this many
+  let LVLS = [];
+  function filterLevels() {
+    const known = id => LESSON_LIST.some(x => x.id === id);
+    LVLS = ALL_LVLS.filter(l => !lessonsOf(l).length || lessonsOf(l).some(id => pickLessons.has(id) || !known(id))).slice(0, MAX_LEVELS);
+  }
+  filterLevels();
   const params = new URLSearchParams(location.search);
   if (params.has('reset')) { try { localStorage.removeItem('traffic-progress'); } catch (e) {} }
   const UNLOCK_ALL = TESTING;
@@ -591,10 +609,25 @@ function start() {
     const b = makeButton(0.88, 0.32, 768, 3); b.mesh.position.set(x, y, Z + 0.08); b.index = i; b.onSelect = () => answer(b); ui.add(b.mesh); ans.push(b);
   });
   const contBtn = makeButton(1.3, 0.24, 1024, 1); contBtn.mesh.position.set(0, 1.95, Z + 0.06); ui.add(contBtn.mesh);
-  const lvlBtns = LVLS.map((l, i) => {
+  const lvlBtns = Array.from({ length: MAX_LEVELS }, (_, i) => {
     const b = makeButton(0.88, 0.17, 768, 1); b.mesh.position.set(i % 2 ? 0.46 : -0.46, 1.66 - Math.floor(i / 2) * 0.2, Z + 0.06);
     b.onSelect = () => { if (isOpen(i)) { sfx('click'); openIntro(i); } else sfx('bad'); }; ui.add(b.mesh); return b;
   });
+  // the lessons to practise: toggles at the bottom of the map's title panel (only when there's something to choose)
+  const lessonBtns = (LESSON_LIST.length > 1 ? LESSON_LIST : []).map((x, i, all) => {
+    const b = makeButton(0.58, 0.13, 640, 1); b.lesson = x;
+    b.mesh.position.set((i - (all.length - 1) / 2) * 0.62, 2.17, Z + 0.06);
+    b.onSelect = () => toggleLesson(b); ui.add(b.mesh); return b;
+  });
+  function toggleLesson(b) {
+    if (phase !== 'map') return;
+    const id = b.lesson.id;
+    if (pickLessons.has(id)) { if (pickLessons.size === 1) { sfx('bad'); return; } pickLessons.delete(id); }   // at least one stays on
+    else pickLessons.add(id);
+    sfx('click');
+    try { localStorage.setItem('traffic-lessons', JSON.stringify([...pickLessons])); } catch (e) {}
+    filterLevels(); showMap();
+  }
   const goBtn = makeButton(0.9, 0.26, 768, 1); goBtn.mesh.position.set(0, 1.25, Z + 0.06); goBtn.onSelect = () => { sfx('click'); startLevel(); }; ui.add(goBtn.mesh);
   const backBtn = makeButton(0.5, 0.2, 512, 1); backBtn.mesh.position.set(-0.75, 1.25, Z + 0.06); backBtn.onSelect = () => { sfx('click'); showMap(); }; ui.add(backBtn.mesh);
   const guideBtn = makeButton(0.5, 0.15, 512, 1); guideBtn.onSelect = () => { sfx('click'); openGuide(); }; ui.add(guideBtn.mesh);
@@ -766,6 +799,7 @@ function start() {
   const COLOR_NL = { red: 'rode', blue: 'blauwe', yellow: 'gele', green: 'groene', orange: 'oranje', purple: 'paarse', white: 'witte' };   // for 'de rode auto'
   const lightSets = {};
   let parts = [], movers = [], curSit = null, sitWrong = false, lights = null;
+  let pedLight = null;   // the pedestrian light of a scene question (addPedLight)
   // 'pick': player numbers the road users · 'play': it plays out in that order · 'crash' · 'replay': the right order · 'done'
   let sitMode = 'pick', chosen = [], crash = null, sitTimer = 0, crashFx = [], camShake = 0;
 
@@ -774,6 +808,7 @@ function start() {
     crossRoads.visible = true; setRoads(null); placeAnim = null; placeActs = []; placeRest = null; placeBlocks = []; play = null; sceneUnpaved = new Set(); placeRoot = null; followers = []; closureAnims = [];
     hiddenScenery.forEach(o => o.visible = true); hiddenScenery = [];
     crashLight.intensity = 0; crashLight.distance = 1.4; crashLight.color.setHex(0xffb040); parts = []; movers = []; crashFx = []; for (const k in lightSets) delete lightSets[k]; lights = null;
+    pedLight = null;
   }
   function badgeSprite(text, bg) {
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
@@ -948,7 +983,7 @@ function start() {
       extra.scale = 1.15;
       extra.hitR = 0.8; extra.badgeY = 1.6;
     } else {
-      const shirt = [0xff7043, 0x7e57c2, 0x26a69a, 0xffca28][Math.floor(Math.random() * 4)];
+      const shirt = shirtCol || [0xff7043, 0x7e57c2, 0x26a69a, 0xffca28][Math.floor(Math.random() * 4)];
       figure(g, shirt, 1, extra);
       extra.hitR = 0.65; extra.badgeY = 1.25;
     }
@@ -976,10 +1011,14 @@ function start() {
     path.add(new THREE.LineCurve3(P2, end));
     return path;
   }
+  // A pedestrian crosses road 'at', 2.0 out from the middle (or p.d), from the left pavement to the right one (p.dir -1: the
+  // other way). p.along: walks along the right-hand pavement of the near road instead, past the side road on the right.
   function pedPath(p) {
-    const a = armVec(p.at), perp = rightOf(a.clone().negate());
-    const s = a.clone().multiplyScalar(2.0).addScaledVector(perp, -1.45), e = a.clone().multiplyScalar(2.0).addScaledVector(perp, 1.45);
-    const path = new THREE.CurvePath(); path.add(new THREE.LineCurve3(s, e)); return path;
+    const path = new THREE.CurvePath();
+    if (p.along) { path.add(new THREE.LineCurve3(v3(1.35, p.alongFrom || 5.0), v3(1.35, -7.0))); return path; }   // alongFrom: where they start
+    const a = armVec(p.at), perp = rightOf(a.clone().negate()), d = p.d || 2.0, w = p.dir === -1 ? -1.45 : 1.45;
+    const s = a.clone().multiplyScalar(d).addScaledVector(perp, -w), e = a.clone().multiplyScalar(d).addScaledVector(perp, w);
+    path.add(new THREE.LineCurve3(s, e)); return path;
   }
   function placeOnPath(p, u) {
     const pos = p.path.getPointAt(Math.min(1, u)), tan = p.path.getTangentAt(Math.min(0.999, u));
@@ -997,10 +1036,11 @@ function start() {
       const p = Object.assign({}, def);
       if (p.type === 'pedestrian' ? !ARMS[p.at] : !ARMS[p.from]) return;
       const m = makeModel(p.type, p.color, p.shirt);
+      if (p.type === 'pedestrian' && p.aid) addAid(m.g, p.aid);
       Object.assign(p, m, { done: false, moving: false, u: 0 });
       p.path = p.type === 'pedestrian' ? pedPath(p) : vehiclePath(p);
       p.len = p.path.getLength();
-      p.speed = { car: 4.2, ambulance: p.siren === false ? 4.2 : 4.8, bike: 2.8, pedestrian: 1.3 }[p.type] || 3;
+      p.speed = ({ car: 4.2, ambulance: p.siren === false ? 4.2 : 4.8, bike: 2.8, pedestrian: 1.3 }[p.type] || 3) * (p.aid ? 0.75 : 1);
       if (p.siren === false && p.extra.blue) p.extra.blue.forEach(b => b.material.color.setHex(0x0a1440));   // no blue lights: they stay dark
       if (p.type !== 'pedestrian') {
         const tubeEnd = Math.min(1, (p.len - 5) / p.len);
@@ -1078,6 +1118,7 @@ function start() {
     sitTries++;   // the explanation only comes with the last try; before that you get to choose again
     drawCrossingPanel({ good: false, title: `${near ? 'Bijna een ongeluk!' : 'Botsing! 💥'} ${cap(nameOf(y))} mocht eerst.`,
       text: sitTries >= MAX_SIT_TRIES ? curSit.explanation || '' : `Dat ging mis (${sitTries} van ${MAX_SIT_TRIES}). Kijk nog eens goed: wie mag als eerste?` });
+    x.crashed = y.crashed = true;   // they stop walking or riding
     if (near) [x, y].forEach(p => p.shake = 0.5);   // a fright; a real crash knocks them away instead (below)
     if (near) {   // just a screech and a puff of tyre smoke
       for (let i = 0; i < 6; i++) addFx(new THREE.Mesh(FX_BALL, new THREE.MeshLambertMaterial({ color: 0xd8d8d8, transparent: true, opacity: 0.7, depthWrite: false })),
@@ -1111,7 +1152,7 @@ function start() {
       const away = p.g.position.clone().sub(o.g.position).setY(0); if (away.lengthSq() < 1e-4) away.set(i ? 1 : -1, 0, 0); away.normalize();
       const f = 2.4 / MASS[p.type]; p.kb = new THREE.Vector3(away.x * f, 2.2 / MASS[p.type], away.z * f);
       p.spin = (i ? -1 : 1) * (6 + 4 / MASS[p.type]);
-      if (p.type === 'bike') p.fall = { t: 0, side: Math.random() < 0.5 ? -1 : 1 };   // once it lies still, the bike falls over
+      if (p.type === 'bike' || p.type === 'pedestrian') p.fall = { t: 0, side: Math.random() < 0.5 ? -1 : 1 };   // once it lies still, a bike or a walker falls over
       for (let k = 0; k < 3; k++) addFx(starSprite(['#ffe14d', '#fff7c2', '#ffc107'][k]), { kind: 'star', life: 3.6, of: p, phase: k * Math.PI * 2 / 3 });
     });
   }
@@ -1172,7 +1213,7 @@ function start() {
     if (curSit.lights) setLights(curSit.lights);
     parts.forEach(p => {
       if (p.extra.shadow) { p.extra.shadow.position.y = SHADOW_Y; p.extra.shadow.material.opacity = 1; }
-      Object.assign(p, { u: 0, moving: false, spin: 0, shake: 0, delay: 0, kb: null, hold: 0, fall: null }); p.g.rotation.x = 0; p.g.visible = true; if (p.tube) p.tube.visible = true; placeOnPath(p, 0); setBadge(p, null); });
+      Object.assign(p, { u: 0, moving: false, spin: 0, shake: 0, delay: 0, kb: null, hold: 0, fall: null, crashed: false }); p.g.rotation.x = 0; p.g.visible = true; if (p.tube) p.tube.visible = true; placeOnPath(p, 0); setBadge(p, null); });
   }
   function retryPick() {   // after a crash: choose the order again
     resetParts(); chosen = []; movers = []; sitMode = 'pick';
@@ -1222,7 +1263,7 @@ function start() {
       }
       // visible must be strictly true/false: three.js draws a mesh whose visible is undefined
       if (p.extra.signal) [1, -1].forEach(sx => { const out = !!(turning && p.moving && p.u < armInU(p)) && (sx === 1) === left; p.extra.signal[sx].visible = out; p.extra.grip[sx].visible = !out && !p.offBike; });
-      if (p.extra.legs) { const sw = p.moving && p.u < 1 && !p.kb ? Math.sin(t * 9) * 0.45 : 0; p.extra.legs[0].rotation.x = sw; p.extra.legs[1].rotation.x = -sw; }   // walking
+      if (p.extra.legs) { const sw = (p.moving && p.u < 1 && !p.kb && !p.crashed) || p.arrWalk ? Math.sin(t * 9) * 0.45 : 0; p.extra.legs[0].rotation.x = sw; p.extra.legs[1].rotation.x = -sw; }   // walking
       if (p.extra.blue && p.siren !== false) p.extra.blue.forEach((m, i) => m.material.color.setHex(Math.floor(t * 6 + i) % 2 ? 0x2255ff : 0x0a1440));
       p.g.scale.setScalar((p.extra.scale || 1) * (sitMode === 'pick' && p.hover ? 1.15 : 1));
     });
@@ -1231,8 +1272,9 @@ function start() {
       if (sitMode === 'done') return nextItem();
       if (sitMode === 'crash') return sitTries >= MAX_SIT_TRIES ? startReplay() : retryPick();
     }
+    if (pedLight) updatePedLight(dt);
     if (sitMode === 'arrive') return updateArrival(dt);
-    if (cur && (cur.k === 'stop' || cur.k === 'deadEnd' || cur.k === 'back' || cur.k === 'prize')) return updateStop(dt);
+    if (cur && (cur.k === 'stop' || cur.k === 'deadEnd' || cur.k === 'back' || cur.k === 'prize' || cur.k === 'scene')) return updateStop(dt);
     if (sitMode !== 'play' && sitMode !== 'replay') return;
     let prev = null, allDone = true;
     const prevOk = () => !prev || prev.u >= 1 || prev.u > (prev.type === 'pedestrian' ? 0.92 : 0.5);
@@ -1591,6 +1633,139 @@ function start() {
     });
     return movers;
   }
+  // ---------- scene questions: a quiz question played out at the crossing ----------
+  // A question with 'show' in a quiz level. You (on your bike, or on foot with me: 'walk') and whoever the question is
+  // about are at the crossing; the answers stand above it. After you answer it plays out the right way: whoever goes
+  // first goes, then you (unless the question says stay: true), then the rest. 'Verder' goes on.
+  // far enough along that the next one can go: a walker across the road, one along the pavement past the driveway, a vehicle
+  const clearU = o => o.type === 'pedestrian' ? (o.along ? 0.5 : 0.92) : 0.5;
+  function setupScene() {
+    const q = QS[cur.key], show = Array.isArray(q.show) ? q.show : [], walk = q.me === 'walk', myAt = ARMS[q.at] ? q.at : 'south';
+    cur.q = q; cur.aftersGo = false;
+    if (!cur.shirt) cur.shirt = SHIRTS[Math.floor(Math.random() * SHIRTS.length)];
+    // on foot: a driver on the road you cross waits behind your crossing line
+    const lineD = (q.d || 2.0) + 1.4;
+    const riders = show.filter(w => (w.from || w.at || w.along) && !w.pose)
+      .map((w, i) => Object.assign({}, w, { id: 'show' + i }, w.along && !w.at ? { at: 'south' } : {},
+        walk && !q.along && w.from === myAt && !w.stopD ? { stopD: lineD } : {},
+        walk && q.along && w.from === 'east' && !w.stopD ? { stopD: 2.6 } : {}));   // along the pavement you cross the side road: wait behind that line
+    // on your bike, something on your own road (a pose, or a pedestrian crossing it): stop further back
+    const ownRoad = walk ? 0 : show.some(w => POSES[w.pose]) ? 5.4 : show.some(w => w.at === 'south' || w.zebra === 'south') ? 3.1 : 0;
+    // along the pavement you start at the corner of the side road, or before the driveway if there is one
+    const mine = walk ? { type: 'pedestrian', at: myAt, along: !!q.along, alongFrom: show.some(w => POSES[w.pose]) ? 5.0 : 1.6, d: q.d, dir: q.dir, aid: q.aid, shirt: cur.shirt }
+      : Object.assign({ type: 'bike', from: 'south', turn: q.turn || 'straight', shirt: cur.shirt }, ownRoad ? { stopD: ownRoad } : {});
+    const signAt = ARMS[q.signAt] ? q.signAt : 'south';
+    setupSituation({ roadUsers: [Object.assign({ id: 'me', me: true }, mine)].concat(riders), order: [],
+      zebras: show.filter(w => ARMS[w.zebra]).map(w => w.zebra), signs: q.sign && q.showSign !== false ? { [signAt]: q.sign } : {} });
+    me = parts.find(p => p.id === 'me'); prizeObj = null; if (!me) return false;
+    if (q.mePose === 'driveway' && me.type === 'bike') {   // you come out of a driveway (an uitrit or oprit) onto the road
+      const P = POSES.driveway, lane = 0.86, zIn = Math.min(P[1] - 1.2, 2.2);
+      drivewaySlab(P[0], P[1], Math.atan2(P[2], P[3])); clearSceneryAround(P[0], P[1], 1.6);
+      setPath(me, [new THREE.CubicBezierCurve3(v3(P[0], P[1]), v3(P[0] + P[2] * 0.8, P[1] + P[3] * 0.8), v3(lane, zIn + 0.8), v3(lane, zIn)),
+        new THREE.LineCurve3(v3(lane, zIn), v3(lane, -8))]);
+      me.noArrive = true;
+    }
+    show.forEach(w => {
+      if (ARMS[w.unpaved]) addUnpaved(w.unpaved, false);
+      if (ARMS[w.parked]) addParked(w.parked, !!w.driver);
+      if (w.pedLight) addPedLight(myAt, q.dir === -1 ? -1 : 1, q.d || 2.0, w.pedLight, !!w.tick);
+    });
+    const shown = riders.map(w => Object.assign(parts.find(p => p.id === w.id) || {}, { first: !!w.first })).filter(p => p.g).concat(addShown(show, 0, a => a));
+    cur.firsts = shown.filter(p => p.first); cur.afters = shown.filter(p => !p.first);
+    if (me.tube) me.tube.visible = false;
+    meTag(me);
+    stopU = me.type === 'pedestrian' ? 1 : uAtDist(me, 6.5);
+    drawRoutePanel(null, q, '', 'Kies het goede antwoord 👇');
+    const idx = q.answers.map((_, i) => i), order = idx.length > 2 ? shuffle(idx) : idx;   // 2 answers keep their order (ik / de ander)
+    startArrival(() => { sitMode = 'sceneAsk'; drawMidBtns(order.map(i => q.answers[i]), order); });
+    return true;
+  }
+  function answerScene(b) {
+    const q = cur.q, good = b.answer === q.correct;
+    routeBtns.forEach(o => { if (!o.mesh.visible) return; o.enabled = false; o.draw(o.label, o.answer === q.correct ? 'good' : o === b ? 'bad' : 'dim'); });
+    let title;
+    if (good) { const gain = scoreItem(!cur.wrong && !cur.again); title = `Goed zo! 🎉  +${gain}`; sfx('good'); buzz(0.5, 80); }
+    else { markWrong(); title = 'Oeps! Kijk maar hoe het moet:'; sfx('bad'); buzz(0.9, 160); }
+    drawRoutePanel({ good, title, text: (good ? '' : `Het goede antwoord: "${q.answers[q.correct]}". `) + (q.explanation || '') }, q, '');
+    // the buttons make way, so you can see it play out
+    const g = gen, it = cur; setTimeout(() => { if (g === gen && cur === it && sitMode !== 'sceneDone') routeBtns.forEach(o => o.mesh.visible = false); }, 1200);
+    if (q.stay) {   // you stay where you are; the rest goes
+      if (pedLight) setPedLight('red');
+      cur.aftersGo = true; [].concat(cur.firsts, cur.afters).forEach(goShown);
+      const t = gen; setTimeout(() => { if (t === gen && cur === it) sceneDone(); }, 2500);
+      sitMode = 'sceneWait'; return;
+    }
+    if (cur.firsts.length) { cur.firsts.forEach(goShown); sitMode = 'giveWay'; }
+    else { startMoving(me, false); sitMode = 'leave'; }
+  }
+  function sceneDone() { sitMode = 'sceneDone'; drawMidBtns(['Verder ▶']); }
+  function drivewaySlab(x, z, yaw) {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.03, 2.0), new THREE.MeshLambertMaterial({ color: 0xa8a39a })); d.position.set(x, 0.05, z); d.rotation.y = yaw; sit.add(d);
+  }
+  // two cars parked along the right-hand side of road a, with a gap between them where you cross (the kijklijn).
+  // driver: someone sits at the wheel of the car next to the gap (its windows turn see-through)
+  function addParked(a, driver) {
+    const g = armGroup(a);
+    [[3.0, 'blue', driver], [5.3, 'white', false]].forEach(([z, col, d]) => {
+      const m = makeModel('car', col); m.g.position.set(0.62, 0.04, z); m.g.rotation.y = Math.PI; g.add(m.g);
+      if (!d) return;
+      m.g.traverse(n => { if (n.isMesh && n.material.color && n.material.color.getHex() === 0xcfe6ff) { n.material.transparent = true; n.material.opacity = 0.4; n.material.depthWrite = false; } });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), lam(0xf2c9a0)); head.position.set(0.15, 0.6, 0.05); m.g.add(head);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), lam(0x3b2a1a)); hair.position.set(0.15, 0.62, 0.05); m.g.add(hair);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.24, 10), lam(0xe53935)); body.position.set(0.15, 0.44, 0.05); m.g.add(body);
+    });
+    sit.add(g);
+  }
+  // A pedestrian light on the far pavement of road a, where you cross (side: which pavement, d: how far out).
+  // state: red | green | flash (green blinking: it's about to turn red). tick: it ticks, fast on green, slow on red.
+  function addPedLight(a, side, d, state, tick) {
+    const g = armGroup(a), x = side * 1.55, z = d + 0.45;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 6), lam(0x3a3f47)); pole.position.set(x, 0.65, z); g.add(pole);
+    const c = document.createElement('canvas'); c.width = 64; c.height = 112;
+    const tex = new THREE.CanvasTexture(c), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+    sp.scale.set(0.42, 0.74, 1); sp.position.set(x, 1.6, z); g.add(sp); sit.add(g);
+    pedLight = { c, tex, state, shown: null, t: 0, tick: !!tick, tickT: 0 };
+    drawPedLight();
+  }
+  function setPedLight(state) { if (!pedLight) return; pedLight.state = state; pedLight.t = 0; drawPedLight(); }
+  function drawPedLight() {
+    const L = pedLight, lit = L.state === 'flash' ? (Math.floor(L.t / 0.4) % 2 === 0 ? 'green' : 'off') : L.state;
+    if (lit === L.shown) return; L.shown = lit;
+    const x = L.c.getContext('2d');
+    x.clearRect(0, 0, 64, 112); x.fillStyle = '#1b1d22'; rr(x, 2, 2, 60, 108, 10); x.fill();
+    // a little man: standing (red, on top) or walking (green, below)
+    const man = (cy, walking, col) => {
+      x.strokeStyle = x.fillStyle = col; x.lineWidth = 5; x.lineCap = 'round';
+      x.beginPath(); x.arc(32, cy - 15, 5, 0, Math.PI * 2); x.fill();
+      const ln = (a, b, c2, d2) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d2); x.stroke(); };
+      ln(32, cy - 8, 32, cy + 5);
+      if (walking) { ln(32, cy + 5, 24, cy + 17); ln(32, cy + 5, 40, cy + 17); ln(32, cy - 6, 23, cy + 1); ln(32, cy - 6, 41, cy - 1); }
+      else { ln(30, cy + 5, 29, cy + 17); ln(34, cy + 5, 35, cy + 17); ln(29, cy - 6, 26, cy + 4); ln(35, cy - 6, 38, cy + 4); }
+    };
+    man(32, false, lit === 'red' ? '#ff3030' : '#3a2020');
+    man(84, true, lit === 'green' ? '#30ff70' : '#1d3a26');
+    L.tex.needsUpdate = true;
+  }
+  function updatePedLight(dt) {
+    const L = pedLight; L.t += dt; drawPedLight();
+    if (!L.tick || !actx) return;
+    L.tickT -= dt;
+    if (L.tickT <= 0) { L.tickT = L.state === 'red' ? 1.0 : 0.22; tone(L.state === 'red' ? 900 : 1500, 0, 0.03, 'square', 0.04); }
+  }
+  // a walking aid: a white cane with red bands (someone who sees badly or is blind) or two crutches (someone who walks badly)
+  function addAid(g, aid) {
+    const stick = (a, b, r, col) => {
+      const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), d = vb.clone().sub(va);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 8), lam(col));
+      m.position.copy(va).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); g.add(m); return m;
+    };
+    if (aid === 'cane') {
+      stick([-0.17, 0.46, 0.05], [-0.22, 0.02, 0.42], 0.015, 0xffffff);
+      [0.12, 0.2].forEach(k => stick([-0.17 - 0.05 * k, 0.46 - 0.44 * k, 0.05 + 0.37 * k], [-0.17 - 0.05 * (k + 0.04), 0.46 - 0.44 * (k + 0.04), 0.05 + 0.37 * (k + 0.04)], 0.019, 0xe53935));
+    } else if (aid === 'crutches') {
+      [-1, 1].forEach(sx => { stick([sx * 0.19, 0.7, 0.02], [sx * 0.24, 0.02, 0.16], 0.016, 0x9aa0a8); stick([sx * 0.15, 0.72, 0.02], [sx * 0.23, 0.72, 0.02], 0.022, 0x5a5f66); });
+    }
+  }
   // a point on road a, d out from the centre, in your lane (side 1) or the other one (side -1)
   function lanePt(a, d, side) { const v = armVec(a); return v.clone().multiplyScalar(d).addScaledVector(rightOf(v.clone().negate()), side * (me.type === 'bike' ? 0.86 : 0.42)); }
   function drawForkBtns() {
@@ -1615,6 +1790,8 @@ function start() {
     else if (cur.k === 'deadEnd' && sitMode === 'atDeadEnd') { sfx('click'); askExtra(); }
     else if (cur.k === 'deadEnd' && sitMode === 'extraQ') answerExtra(b);
     else if (cur.k === 'prize' && sitMode === 'playQ') answerPlay(b);
+    else if (cur.k === 'scene' && sitMode === 'sceneAsk') answerScene(b);
+    else if (cur.k === 'scene' && sitMode === 'sceneDone') { sfx('click'); routeBtns.forEach(o => o.mesh.visible = false); nextItem(); }
   }
   function chooseRoad(b) {   // no right or wrong yet: you just ride on
     const fork = cur.k === 'back' ? cur.of : cur, q = cur.q, good = b.answer === q.correct;
@@ -2731,8 +2908,8 @@ function start() {
     const p = me; if (!p) return;
     // the road users a question shows: they go when it's their turn and leave the scene
     [].concat(cur.firsts || [], cur.afters || []).forEach(o => { if (!o.moving || o.u >= 1) return; o.u = Math.min(1, o.u + stepU(o, dt)); placeOnPath(o, o.u); if (o.u >= 1) o.g.visible = false; });
-    if (sitMode === 'giveWay' && cur.firsts.every(o => o.u > (o.type === 'pedestrian' ? 0.92 : 0.5))) { sitMode = 'leave'; startMoving(p, false); }
-    if (sitMode === 'leave' && cur.afters && cur.afters.length && !cur.aftersGo && p.u > 0.3) { cur.aftersGo = true; cur.afters.forEach(goShown); }
+    if (sitMode === 'giveWay' && cur.firsts.every(o => o.u > clearU(o))) { sitMode = 'leave'; startMoving(p, false); }
+    if (sitMode === 'leave' && cur.afters && cur.afters.length && !cur.aftersGo && p.u > (p.type === 'pedestrian' ? clearU(p) : 0.3)) { cur.aftersGo = true; cur.afters.forEach(goShown); }
     if (prizeObj) prizeObj.rotation.y += dt;
     if (placeAnim) { placeAnim.t += dt; placeAnim.step(placeAnim.t); }
     if (play) updatePlay(dt);
@@ -2751,6 +2928,7 @@ function start() {
     } else if (sitMode === 'toPrize') {   // you're there: look around as long as you like, then 'Verder'
       celebrate(); endedAt = performance.now(); sitMode = 'atPrize'; nextBtn.mesh.visible = true; nextBtn.enabled = true; nextBtn.draw('Verder ▶', 'start');
     }
+    else if (cur.k === 'scene') sceneDone();   // read the explanation as long as you like, then 'Verder'
     else { sitMode = 'done'; sitTimer = 0.3; }
   }
   // question panel: story on top, the question (with its sign), then a hint or feedback (fb.color overrides green/red)
@@ -2802,6 +2980,7 @@ function start() {
   function startArrival(then, keepGoing) {
     let T = 0;
     parts.forEach(p => {
+      if (p.noArrive) return;   // already there (you, on a driveway)
       const to = p.path.getPointAt(0).setY(0), ped = p.type === 'pedestrian';
       const back = ped ? armVec(p.at) : p.path.getTangentAt(0).setY(0).normalize().negate();
       const D = ped ? 2.0 : Math.max(0.5, 8.0 - Math.hypot(to.x, to.z)), dur = D / p.speed * (keepGoing ? 1 : 1.4);
@@ -2818,11 +2997,12 @@ function start() {
     parts.forEach(p => {
       const a = p.arr; if (!a) return;
       const k = Math.min(1, Math.max(0, (A.t - (A.T - a.dur)) / a.dur)), e = A.keepGoing ? k : 1 - (1 - k) * (1 - k);   // slow down to the stop line
+      p.arrWalk = k > 0 && k < 1;   // walkers swing their legs on the way in
       const x = a.from.x + (a.to.x - a.from.x) * e, z = a.from.z + (a.to.z - a.from.z) * e;
       p.g.position.set(x, 0.04, z); p.g.rotation.order = 'YXZ'; p.g.rotation.y = Math.atan2(a.to.x - a.from.x, a.to.z - a.from.z);
     });
     if (A.t < A.T) return;
-    parts.forEach(p => { if (!p.arr) return; placeOnPath(p, p.u); if (p.tube && p.arr.tube) p.tube.visible = true; p.arr = null; });
+    parts.forEach(p => { p.arrWalk = false; if (!p.arr) return; placeOnPath(p, p.u); if (p.tube && p.arr.tube) p.tube.visible = true; p.arr = null; });
     arrive = null; A.then();
   }
 
@@ -2831,7 +3011,7 @@ function start() {
   try { prog = Object.assign(prog, JSON.parse(localStorage.getItem('traffic-progress') || '{}')); } catch (e) {}
   const saveProg = () => { try { localStorage.setItem('traffic-progress', JSON.stringify(prog)); } catch (e) {} };
   const starsOf = i => prog.stars[LVLS[i].id] || 0;
-  const isOpen = i => UNLOCK_ALL || i === 0 || starsOf(i - 1) >= 1;
+  const isOpen = i => UNLOCK_ALL || i === 0 || starsOf(i - 1) >= 1 || starsOf(i) >= 1;   // a level you have stars for stays open
   function continueIndex() {
     let last = 0;
     for (let i = 0; i < LVLS.length; i++) { if (!isOpen(i)) break; last = i; if (!starsOf(i)) return i; }
@@ -2849,6 +3029,7 @@ function start() {
   function hideAll() {
     [S.mesh, Q.mesh, contBtn.mesh, goBtn.mesh, backBtn.mesh, guideBtn.mesh, homeBtn.mesh, allBtn.mesh, nextBtn.mesh].forEach(m => m.visible = false);
     ans.forEach(b => b.mesh.visible = false); lvlBtns.forEach(b => b.mesh.visible = false); resBtns.forEach(b => b.mesh.visible = false);
+    lessonBtns.forEach(b => b.mesh.visible = false);
     routeBtns.forEach(b => b.mesh.visible = false); dioRoot.visible = false;
   }
   function placeQ(y, scale, z) { Q.mesh.position.set(0, y, z === undefined ? Z : z); Q.mesh.scale.setScalar(scale || 1); }
@@ -2867,14 +3048,16 @@ function start() {
     const totalStars = LVLS.reduce((a, _, i) => a + starsOf(i), 0);
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = C.accent; fit(ctx, '🚦 Verkeersheld', 940, 130, 900); ctx.fillText('🚦 Verkeersheld', 512, 230);
-    ctx.fillStyle = '#ffffff'; ctx.font = `800 64px ${FONT}`;
-    ctx.fillText(LVLS.length ? `⭐ ${totalStars} van ${LVLS.length * 3} sterren` : 'traffic-content.js niet gevonden', 512, 360);
+    ctx.fillStyle = '#ffffff'; ctx.font = `800 ${lessonBtns.length ? 56 : 64}px ${FONT}`;
+    ctx.fillText(LVLS.length ? `⭐ ${totalStars} van ${LVLS.length * 3} sterren` : 'traffic-content.js niet gevonden', 512, lessonBtns.length ? 330 : 360);
     Q.update();
+    lessonBtns.forEach(b => { const on = pickLessons.has(b.lesson.id); b.mesh.visible = true; b.enabled = true; b.draw((on ? '✔ ' : '') + (b.lesson.title || b.lesson.id), on ? 'start' : 'dim'); });
     if (!LVLS.length) return;
     const ci = continueIndex();
     contBtn.mesh.visible = true; contBtn.draw(starsOf(ci) ? `Speel level ${ci + 1} opnieuw ▶` : `Verder met level ${ci + 1}: ${LVLS[ci].title} ▶`, 'start');
     contBtn.onSelect = () => { sfx('click'); openIntro(ci); };
     lvlBtns.forEach((b, i) => {
+      if (i >= LVLS.length) return;
       b.mesh.visible = true;
       const open = isOpen(i), st = starsOf(i);
       b.draw(open ? `${i + 1}. ${LVLS[i].title}  ${st ? starStr(st) : ''}` : `🔒 ${i + 1}. ${LVLS[i].title}`, !open ? 'lock' : st === 3 ? 'good' : st ? 'done' : 'idle');
@@ -2964,6 +3147,8 @@ function start() {
     for (let i = 0; i < n; i++) { if (!bag.length) bag = shuffle(pool.slice()); list.push({ k: kinds[Math.floor(Math.random() * kinds.length)], sign: bag.pop() }); }
     return list;
   }
+  // a quiz question; one that shows who's there ('show') is asked in a 3D scene at the crossing
+  const qItem = k => ({ k: Array.isArray(QS[k].show) && QS[k].answers.length <= 3 ? 'scene' : 'question', key: k });
   function startLevel() {
     const L = LVLS[lvl]; items = []; curRoute = null; heading = 'south'; pendingStop = null; usedExtra = new Set(); usedSits = new Set();
     routeShirt = null;
@@ -2979,7 +3164,7 @@ function start() {
     else if (L.kind === 'quiz') {
       let keys = shuffle((L.questions || []).filter(k => QS[k]));
       if (L.count && L.count < keys.length) keys = keys.slice(0, L.count);
-      items = keys.map(k => ({ k: 'question', key: k }));
+      items = keys.map(qItem);
     }
     else if (L.kind === 'finalTest') {
       // a mix of everything in the levels that are switched on
@@ -2989,10 +3174,13 @@ function start() {
         if (x.kind === 'quiz') (x.questions || []).forEach(k => QS[k] && !kvs.includes(k) && kvs.push(k));
         if (x.kind === 'signs') SIGN_LIST.forEach(s => { if ((!x.families || x.families.includes(s.family)) && !signPool.includes(s)) signPool.push(s); });
       });
-      const nSit = Math.min(sits.length, Math.round(n / 3)), nKv = Math.min(kvs.length, Math.round(n / 3));
-      items = shuffle(signItems(signPool.length ? signPool : SIGN_LIST, n - nSit - nKv, useFam ? ['b2m', 'm2b', 'family'] : ['b2m', 'm2b'])
+      // without a sign level (other lessons picked) there are no sign questions: crossings and questions share the test
+      const parts3 = signPool.length ? 3 : 2;
+      const nSit = Math.min(sits.length, Math.round(n / parts3)), nKv = Math.min(kvs.length, signPool.length ? Math.round(n / 3) : n - nSit);
+      const nSign = signPool.length ? n - nSit - nKv : 0;
+      items = shuffle(signItems(signPool, nSign, useFam ? ['b2m', 'm2b', 'family'] : ['b2m', 'm2b'])
         .concat(shuffle(sits).slice(0, nSit).map(k => ({ k: 'sit', key: k })))
-        .concat(shuffle(kvs).slice(0, nKv).map(k => ({ k: 'question', key: k }))));
+        .concat(shuffle(kvs).slice(0, nKv).map(qItem)));
     }
     if (!items.length) { showMap(); return; }
     items.forEach((it, i) => { it.id = i; if (curRoute) it.requeued = true; });   // a route is never asked again later: you choose again on the spot
@@ -3099,16 +3287,20 @@ function start() {
     cur = queue.shift(); waitBtn = null; locked = false;
     hideAll();
     if (pendingStop) { scoreItem(!pendingStop.wrong); pendingStop = null; }   // the last fork is behind you
-    if (cur.k === 'sit' || cur.k === 'stop' || cur.k === 'deadEnd' || cur.k === 'back' || cur.k === 'prize') {
+    if (cur.k === 'sit' || cur.k === 'stop' || cur.k === 'deadEnd' || cur.k === 'back' || cur.k === 'prize' || cur.k === 'scene') {
       phase = 'crossing';
-      // on a route every crossing has its own look on the map
+      // on a route every crossing has its own look on the map; a scene question may say where it is (scenery)
       const node = curRoute && routeMap.nodes[cur.k === 'back' ? cur.of.node : cur.node];
-      setScenery(node ? node.scenery : 'village', node ? node.variant : 0);
+      if (cur.k === 'scene' && cur.variant === undefined) cur.variant = Math.floor(Math.random() * SCENERY_VARIANTS);
+      if (cur.k === 'scene') setScenery(SCENERY[QS[cur.key].scenery] ? QS[cur.key].scenery : 'village', cur.variant);
+      else setScenery(node ? node.scenery : 'village', node ? node.variant : 0);
       // a crossing in a level turns a random quarter turn each time it comes up, so you can't learn it by its picture
       if (cur.k === 'sit' && !cur.stop && cur.rot === undefined) cur.rot = Math.floor(Math.random() * 4);
-      if (cur.k === 'sit' ? !setupSituation(cur.stop ? turnedSit(cur) : rotateSit(SITS[cur.key], cur.rot)) : !setupStop()) return nextItem();
+      const ok = cur.k === 'sit' ? setupSituation(cur.stop ? turnedSit(cur) : rotateSit(SITS[cur.key], cur.rot)) : cur.k === 'scene' ? setupScene() : setupStop();
+      if (!ok) return nextItem();
       if (cur.k === 'sit' && cur.stop) { const p = parts.find(q => q.id === cur.me); if (p) meTag(p); }
-      if (node && cur.k !== 'prize') setRoads(node.roads);
+      if (cur.k === 'scene') setRoads(QS[cur.key].roads || null);
+      else if (node && cur.k !== 'prize') setRoads(node.roads);
       else if (cur.k === 'sit' && !curRoute) {   // a crossing level: now and then a T-junction, if the situation allows it
         if (!cur.roads) {
           const free = Object.keys(ARMS).filter(a => !usedArms(curSit).has(a)), drop = free.length && Math.random() < 0.5 ? shuffle(free)[0] : null;
