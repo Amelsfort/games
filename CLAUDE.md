@@ -18,6 +18,7 @@ Then open `http://localhost:8080/index.html`. Useful URL parameters:
 - `?theme=<key>` — force a theme from `themes.js` (also persists it to localStorage).
 - `wordgame.html?subject=<key>` — open a specific word-list subject.
 - `traffic.html?all` — testing mode: every level unlocked and nothing is logged to the sheet. `traffic.html?reset` clears traffic progress.
+- `traffic.html?q=goFirst-11,walk-7` — testing mode: plays only those `QUESTIONS` keys as one level (nothing logged, no progress saved).
 
 ## Structure
 

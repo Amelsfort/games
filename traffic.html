@@ -73,8 +73,8 @@
 <script src="traffic-content.js"></script>
 <script>
 /* Visits and results go to your Google Sheet (tab 'verkeer'); the link is in settings.js.
-   With ?all (testing: every level open) nothing is logged. Event and field names are the sheet's columns: keep them Dutch. */
-const TESTING = new URLSearchParams(location.search).has('all');
+   With ?all (testing: every level open) or ?q=… (testing: play only those questions) nothing is logged. Event and field names are the sheet's columns: keep them Dutch. */
+const TESTING = ['all', 'q'].some(k => new URLSearchParams(location.search).has(k));
 const logGame = (e, extra) => { if (!TESTING && typeof logEvent === 'function') logEvent(e, Object.assign({ g: 'verkeer' }, extra)); };
 logGame('bezoek');
 </script>
@@ -113,9 +113,12 @@ function start() {
   } catch (e) {}
   const MAX_LEVELS = 12;   // the map has room for this many
   let LVLS = [];
+  // testers: ?q=goFirst-11,walk-7 plays only those questions from QUESTIONS (in random order), as one level
+  const TEST_QS = (new URLSearchParams(location.search).get('q') || '').split(',').map(k => k.trim()).filter(k => QS[k]);
   function filterLevels() {
     const known = id => LESSON_LIST.some(x => x.id === id);
     LVLS = ALL_LVLS.filter(l => !lessonsOf(l).length || lessonsOf(l).some(id => pickLessons.has(id) || !known(id))).slice(0, MAX_LEVELS);
+    if (TEST_QS.length) LVLS = [{ id: 'test', title: 'Test', kind: 'quiz', questions: TEST_QS }];
   }
   filterLevels();
   const params = new URLSearchParams(location.search);
@@ -1036,7 +1039,7 @@ function start() {
       const p = Object.assign({}, def);
       if (p.type === 'pedestrian' ? !ARMS[p.at] : !ARMS[p.from]) return;
       const m = makeModel(p.type, p.color, p.shirt);
-      if (p.type === 'pedestrian' && p.aid) addAid(m.g, p.aid);
+      if (p.type === 'pedestrian' && p.aid) addAid(m.g, p.aid, m.extra);
       Object.assign(p, m, { done: false, moving: false, u: 0 });
       p.path = p.type === 'pedestrian' ? pedPath(p) : vehiclePath(p);
       p.len = p.path.getLength();
@@ -1263,7 +1266,13 @@ function start() {
       }
       // visible must be strictly true/false: three.js draws a mesh whose visible is undefined
       if (p.extra.signal) [1, -1].forEach(sx => { const out = !!(turning && p.moving && p.u < armInU(p)) && (sx === 1) === left; p.extra.signal[sx].visible = out; p.extra.grip[sx].visible = !out && !p.offBike; });
-      if (p.extra.legs) { const sw = (p.moving && p.u < 1 && !p.kb && !p.crashed) || p.arrWalk ? Math.sin(t * 9) * 0.45 : 0; p.extra.legs[0].rotation.x = sw; p.extra.legs[1].rotation.x = -sw; }   // walking
+      if (p.extra.legs) {   // walking (on crutches: a bit slower, both crutches go forward together with the bad leg)
+        const walking = (p.moving && p.u < 1 && !p.kb && !p.crashed) || p.arrWalk, ph = t * (p.extra.crutches ? 7 : 9);
+        const sw = walking ? Math.sin(ph) * 0.45 : 0; p.extra.legs[0].rotation.x = sw; p.extra.legs[1].rotation.x = -sw;
+        if (p.extra.crutches) p.extra.crutches.forEach(h => {   // planted on the road they tilt back as you pass them, then they are lifted and swung forward
+          h.rotation.x = walking ? Math.sin(ph) * 0.38 : 0; h.position.y = 0.45 + (walking ? Math.max(0, -Math.cos(ph)) * 0.035 : 0);
+        });
+      }
       if (p.extra.blue && p.siren !== false) p.extra.blue.forEach((m, i) => m.material.color.setHex(Math.floor(t * 6 + i) % 2 ? 0x2255ff : 0x0a1440));
       p.g.scale.setScalar((p.extra.scale || 1) * (sitMode === 'pick' && p.hover ? 1.15 : 1));
     });
@@ -1753,17 +1762,26 @@ function start() {
     if (L.tickT <= 0) { L.tickT = L.state === 'red' ? 1.0 : 0.22; tone(L.state === 'red' ? 900 : 1500, 0, 0.03, 'square', 0.04); }
   }
   // a walking aid: a white cane with red bands (someone who sees badly or is blind) or two crutches (someone who walks badly)
-  function addAid(g, aid) {
-    const stick = (a, b, r, col) => {
+  function addAid(g, aid, extra) {
+    const stick = (a, b, r, col, to = g) => {
       const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), d = vb.clone().sub(va);
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 8), lam(col));
-      m.position.copy(va).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); g.add(m); return m;
+      m.position.copy(va).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); to.add(m); return m;
     };
     if (aid === 'cane') {
       stick([-0.17, 0.46, 0.05], [-0.22, 0.02, 0.42], 0.015, 0xffffff);
       [0.12, 0.2].forEach(k => stick([-0.17 - 0.05 * k, 0.46 - 0.44 * k, 0.05 + 0.37 * k], [-0.17 - 0.05 * (k + 0.04), 0.46 - 0.44 * (k + 0.04), 0.05 + 0.37 * (k + 0.04)], 0.019, 0xe53935));
     } else if (aid === 'crutches') {
-      [-1, 1].forEach(sx => { stick([sx * 0.19, 0.7, 0.02], [sx * 0.24, 0.02, 0.16], 0.016, 0x9aa0a8); stick([sx * 0.15, 0.72, 0.02], [sx * 0.23, 0.72, 0.02], 0.022, 0x5a5f66); });
+      // forearm crutches held in the hands (the figure's hands hang at x ±0.165, y 0.44): the pole runs up along the forearm to a cuff and down to the road just in front.
+      // Each hangs from a pivot in the hand, so it can swing along while walking (extra.crutches, see moveCrutches)
+      extra.crutches = [-1, 1].map(sx => {
+        const h = new THREE.Group(); h.position.set(sx * 0.172, 0.45, 0.02); g.add(h);
+        stick([sx * -0.007, 0.15, -0.03], [sx * 0.018, -0.42, 0.1], 0.014, 0x9aa0a8, h);
+        stick([0, 0, -0.055], [0, 0, 0.05], 0.02, 0x3a3f46, h);   // grip through the hand
+        stick([sx * -0.007, 0.11, -0.04], [sx * -0.006, 0.16, -0.028], 0.03, 0x3a3f46, h);   // cuff around the forearm
+        stick([sx * 0.017, -0.39, 0.093], [sx * 0.018, -0.43, 0.102], 0.022, 0x222222, h);   // rubber tip
+        return h;
+      });
     }
   }
   // a point on road a, d out from the centre, in your lane (side 1) or the other one (side -1)
@@ -3009,7 +3027,7 @@ function start() {
   // ---------- progress ----------
   let prog = { stars: {}, times: {} };
   try { prog = Object.assign(prog, JSON.parse(localStorage.getItem('traffic-progress') || '{}')); } catch (e) {}
-  const saveProg = () => { try { localStorage.setItem('traffic-progress', JSON.stringify(prog)); } catch (e) {} };
+  const saveProg = () => { if (TEST_QS.length) return; try { localStorage.setItem('traffic-progress', JSON.stringify(prog)); } catch (e) {} };
   const starsOf = i => prog.stars[LVLS[i].id] || 0;
   const isOpen = i => UNLOCK_ALL || i === 0 || starsOf(i - 1) >= 1 || starsOf(i) >= 1;   // a level you have stars for stays open
   function continueIndex() {
@@ -3642,7 +3660,7 @@ function start() {
     renderer.render(scene, camera);
   });
 
-  showMap();
+  if (TEST_QS.length) openIntro(0); else showMap();
   setupVR();
 }
 </script>
